@@ -23,7 +23,7 @@ Last updated: 2026-11-02
 
 ## 2. Project description
 
-**Course:** COMP 5900/4900 Multiagent Systems, Carleton University, Fall 2026. The final project is 65% of the grade in total (proposal 5%, presentation 25%, paper 30%, peer feedback 5%). Done in a pair.
+**Course:** COMP 4116/5900 Multiagent Systems, Carleton University, Fall 2026. The final project is 65% of the grade in total (proposal 5%, presentation 25%, paper 30%, peer feedback 5%). Done in a pair.
 
 **Project type:** Application (MAS concepts applied to a domain), with some Development elements. Simulation-based.
 

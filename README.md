@@ -1,6 +1,6 @@
 # 2D Evolution Simulator
 
-Agent-based evolutionary simulation for COMP 5900/4900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food (Hawk-Dove emerges from V and C), reproduce asexually with mutation, and die by starvation or fights. Design and decisions: [docs/decisions.md](docs/decisions.md).
+Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food (Hawk-Dove emerges from V and C), reproduce asexually with mutation, and die by starvation or fights. Design and decisions: [docs/decisions.md](docs/decisions.md).
 
 ## Layout
 
