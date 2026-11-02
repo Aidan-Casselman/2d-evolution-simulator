@@ -1,0 +1,28 @@
+using EvolutionSim.Sim.Config;
+using EvolutionSim.Sim.Core;
+
+namespace EvolutionSim.Sim.Rules;
+
+internal static class Mutation
+{
+    /// <summary>Gaussian nudge per gene (sigma = fraction of the gene's range), clamped to the range.</summary>
+    public static Genome Mutate(Genome parent, World world)
+    {
+        var genes = world.Config.Genes;
+        double sigmaFraction = world.Config.Mutation.SigmaFraction;
+        var rng = world.Rng;
+
+        return new Genome(
+            MutateGene(parent.SensingRadius, genes.SensingRadius, sigmaFraction, rng),
+            MutateGene(parent.Speed, genes.Speed, sigmaFraction, rng),
+            MutateGene(parent.Hawkishness, genes.Hawkishness, sigmaFraction, rng),
+            MutateGene(parent.Aggression, genes.Aggression, sigmaFraction, rng));
+    }
+
+    private static double MutateGene(double value, GeneRange range, double sigmaFraction, SimRandom rng)
+    {
+        if (!range.Mutate || sigmaFraction <= 0) return value;
+        double sigma = sigmaFraction * (range.Max - range.Min);
+        return range.Clamp(value + rng.NextGaussian() * sigma);
+    }
+}

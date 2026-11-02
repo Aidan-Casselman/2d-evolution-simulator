@@ -6,3 +6,6 @@ bin/
 obj/
 results/
 *.tmp
+# IDE
+.vs/
+*.user

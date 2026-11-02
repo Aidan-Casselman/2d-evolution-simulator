@@ -1,0 +1,296 @@
+# Project Handoff: 2D Evolution Simulator
+
+> Put this file at `docs/decisions.md` in the repo. It is the written source of truth for the project, so a fresh Claude Code session can pick up without the earlier chat. Sections 1-2 double as instructions for the coding assistant; you can also copy them into a root `CLAUDE.md`.
+
+Last updated: 2026-11-02
+
+---
+
+## 1. Rules for the coding assistant
+
+- Solution file: `EvolutionSim.sln`. Build everything with `dotnet build EvolutionSim.sln`.
+- **`src/Sim` is a plain `net8.0` class library with NO Godot references.** It must never contain `using Godot;`. The Godot project (viewer) references it, never the other way around.
+- All tuning values live in one `SimConfig` record loaded from JSON. Do not hard-code parameters in the sim logic.
+- Everything is deterministic: one seeded RNG per run, fixed timestep, shuffled-but-seeded organism processing order. The same config and seed must reproduce the same run exactly.
+- Build in thin vertical slices (section 9) and run each one before starting the next.
+- Keep the sim headless-first. The Godot viewer is built last and only reads sim state.
+- Mechanics are toggles (aggression, kin recognition, size effects, and so on) so ablation experiments are possible.
+- Log everything needed for analysis from day one (section 8). Retrofitting logs is painful.
+- Do not use Godot's physics engine. Movement and overlap checks are custom code.
+- Namespaces: `EvolutionSim.Sim.*` for the library, `EvolutionSim.Viewer` for Godot code.
+
+---
+
+## 2. Project description
+
+**Course:** COMP 5900/4900 Multiagent Systems, Carleton University, Fall 2026. The final project is 65% of the grade in total (proposal 5%, presentation 25%, paper 30%, peer feedback 5%). Done in a pair.
+
+**Project type:** Application (MAS concepts applied to a domain), with some Development elements. Simulation-based.
+
+**What we are building:** a 2D agent-based evolutionary simulation. Single-celled-organism-like agents move through a continuous, wrapping 2D arena (agar.io style), forage for food, contest food with each other, reproduce asexually with mutation, and die by starvation or by being killed. Organisms are identical in physics and metabolism and differ only in a heritable genome. Over generations, evolution acts on that genome.
+
+**Why this fits MAS:** decentralized agents with partial observability (limited sensing radius), strategic interaction over contested resources, evolutionary game theory (Hawk-Dove, Maynard Smith), replicator dynamics, and possible extensions to kin selection, coalitions, and signalling.
+
+**Core design idea:** the Hawk-Dove payoff matrix is NOT hard-coded. It emerges from contest rules (fight cost C, resource value V). The classic matrix is the theoretical prediction, and the simulation is the test of whether it holds once movement, space, and limited sensing exist. That is also the validation story for the paper.
+
+**Guiding research question (exploratory, per the prof's feedback):**
+> What game-theoretic structures (Hawk-Dove, prisoner's dilemma, stag hunt, rock-paper-scissors cycles, etc.) emerge when organisms with evolvable behaviour and physical traits compete in a spatial resource world, and which environmental conditions (scarcity, clumping, density) determine which one appears?
+
+**Prof's feedback (consultation, Fri Oct 23):**
+- Approved the idea.
+- We can make it as complicated as we want.
+- Start with an MVP first.
+- Physical traits (sensing, speed, size) and entirely different organism types (herbivore and carnivore) can evolve, as time allows.
+- A strict research question is not required. It can emerge from the simulation ("this looks like Hawk-Dove / a prisoner's dilemma"). We still write a guiding question, because the rubric gives 30% to a well-defined question situated in MAS.
+
+**Rubric weights for the paper:** Problem Context 30%, Quality of Research 50%, Clarity of Communication 20%. Research quality and analysis matter more than engine polish, so a clean engine with a sharp analysis beats a fancy engine with a thin one.
+
+**Related work to cite:** Maynard Smith (evolutionary game theory, Hawk-Dove, ESS), Axelrod (1984, *The Evolution of Cooperation*, tournament methodology), Hamilton's rule (kin selection, if we get to kin recognition), WarAgent (arXiv 2311.17227, LLM-based war simulation; cited as related work, but we use classical agents for reproducibility and many-run statistics), and empirical game-theoretic analysis.
+
+**How emergent results are made rigorous (empirical game-theoretic analysis):**
+1. Identify strategy clusters that emerge (for example "contests food", "backs down", "preys on others").
+2. Run controlled matchups and measure average payoff (energy gain or offspring) per pairing, which gives an empirical payoff matrix.
+3. Classify its structure (Hawk-Dove, prisoner's dilemma, stag hunt, cycles).
+4. Repeat across conditions (food scarcity, clumping, density) and report which structure appears where.
+
+---
+
+## 3. Team, tools, and environment
+
+- Engine: **Godot 4, .NET build** (not the standard build), with C#. The Godot version is shown in Help → About.
+- Editor: VS Code with the C# Dev Kit. External editor is set in Godot under Editor Settings → Dotnet → Editor.
+- SDKs: .NET 10 SDK is installed, and the **.NET 8 SDK was also installed**. Godot's editor tooling needs .NET 8 (it failed with a `Microsoft.Build ... Version=15.1.0.0` error otherwise). Godot projects target `net8.0`.
+- Renderer: Compatibility or Forward+ (undecided). Our 2D viewer will not be affected much, and headless batch runs use no renderer at all. It can be switched later in Project Settings.
+- Viewer drawing: one node drawing all organisms (a single `_Draw()` override on an arena node, or `MultiMeshInstance2D`), not one node per organism.
+- Version control: Git, with the repo on GitHub (set up and pushed).
+- Windows machine. Use the `_console` Godot executable for command-line runs if we ever launch Godot headless.
+- Language choice reasoning: GDScript is much slower for hot loops. C# is far faster, and the sim core being plain C# makes it fast, testable, and portable. If profiling ever demands it, only the sim core would be ported to C++.
+- Scale: thousands of runs is the target and is realistic. 100,000 runs is not needed. The Runner is a plain console app that calls the sim library directly, so batch runs skip Godot startup entirely.
+- Analysis in Python or R (the partner owns experiment design and analysis). The split is: Aidan owns the simulator, and the partner owns experiments, analysis, and the metric list. Both agree early on the config schema and log format.
+
+---
+
+## 4. Build problems already solved (do not repeat)
+
+1. `dotnet build` said "Specify a project or solution file": no `.csproj` existed yet.
+2. The original project name `2d-evolution-simulator` starts with a digit and has hyphens, which is an invalid C# assembly name. Fix: set **Assembly Name** in Project Settings → Dotnet → Project (Advanced Settings on).
+3. "Create C# solution" then failed with a missing `Microsoft.Build` assembly. Fix: install the **.NET 8 SDK** alongside the .NET 10 SDK, restart Godot.
+4. The build then succeeded but the output was named `Evolution Simulator.dll` (a space in the name). **Rename the assembly, `.csproj`, and `.sln` to `EvolutionSim`** (one word, no spaces), then rebuild and confirm the output is `EvolutionSim.dll`.
+5. Godot compiles every `.cs` file under the project folder. The Godot `.csproj` must exclude the other projects:
+   ```xml
+   <ItemGroup>
+     <Compile Remove="src/Sim/**" />
+     <Compile Remove="src/Runner/**" />
+     <Compile Remove="tests/**" />
+   </ItemGroup>
+   ```
+   Godot may regenerate parts of the `.csproj`, so re-check this line if builds start duplicating types.
+6. Template files `NewScript.cs`, `NewScript.cs.uid`, `Node2d.cs`, `Node2d.cs.uid`, and `node_2d.tscn` should be deleted.
+7. `.gitignore` must include `.godot/`, `.mono/`, `bin/`, `obj/`, `results/`, `*.tmp`.
+
+---
+
+## 5. Repository structure
+
+Only the big split is fixed. Subfolders are created when code needs them and moved with `git mv` if needed.
+
+```
+2d-evolution-simulator/
+├── EvolutionSim.sln
+├── EvolutionSim.csproj        # Godot project (viewer only)
+├── project.godot
+├── src/
+│   ├── Sim/                   # class library, net8.0, no Godot
+│   ├── Runner/                # console app: reads config, runs sim, writes results
+│   └── Viewer/                # Godot scripts that draw sim state
+├── tests/
+│   └── Sim.Tests/             # xunit, references src/Sim
+├── scenes/
+├── assets/
+├── experiments/
+│   ├── configs/               # one JSON per experiment
+│   └── scripts/               # Python launcher for parallel runs
+├── analysis/
+├── docs/                      # this file, design notes, proposal
+└── results/                   # gitignored run output
+```
+
+Suggested setup commands (PowerShell, from the repo root):
+
+```powershell
+dotnet new classlib -n Sim -o src/Sim -f net8.0
+dotnet new console -n Runner -o src/Runner -f net8.0
+dotnet new xunit -n Sim.Tests -o tests/Sim.Tests -f net8.0
+dotnet add src/Runner reference src/Sim
+dotnet add tests/Sim.Tests reference src/Sim
+dotnet add EvolutionSim.csproj reference src/Sim/Sim.csproj
+dotnet sln EvolutionSim.sln add src/Sim src/Runner tests/Sim.Tests
+```
+
+Suggested subfolders under `src/Sim/` as code appears: `Core/` (World, Organism, Genome, Step loop), `Rules/` (metabolism, encounters, reproduction, mutation), `Strategies/`, `Spatial/`, `Logging/`. Delete template files (`Class1.cs`, `UnitTest1.cs`) as you go. Add `.gitkeep` to folders that are empty but should be tracked.
+
+---
+
+## 6. Initial parameter values (MVP)
+
+These are starting guesses and all live in `SimConfig` (JSON). Tuning is a number change, not a code change.
+
+### World
+| Parameter | Value |
+|---|---|
+| Arena | 1000 × 1000 units, wrapping edges (continuous float positions) |
+| Time | Fixed timestep, 1 tick = 1 unit |
+| Run length | 5,000 ticks |
+| Food spawn rate | 1.5 items/tick |
+| Food layout | 8 fixed patches (Gaussian σ = 50). Patch count 0 means uniform spawning (for comparison) |
+| Max food on map | 500 |
+| Food value V | 20 energy |
+| Starting population | 100 |
+| Hard population cap | 1,000 (safety only, so a bug cannot freeze batch runs) |
+
+Patchy food is deliberate: with uniform food, organisms can walk around each other and the Hawk-Dove dilemma never appears.
+
+### Organism
+- Body radius fixed at 5 (size evolution is a later extension).
+- State: position, heading, energy, genome, age, id, parent id.
+- Starting energy 50. Death at energy ≤ 0.
+- All organisms share identical physics and metabolism. Only the genome differs.
+
+### Genome (MVP, 4 genes)
+| Gene | Range | Initial |
+|---|---|---|
+| Sensing radius | 20-150 | 60 |
+| Speed (units/tick) | 0.5-4 | 2 |
+| Food-escalation probability (hawkishness) | 0-1 | random uniform |
+| Aggression probability (unprovoked attack) | 0-1 | 0, with a global toggle that is OFF for the MVP |
+
+Genes are continuous numbers (probabilities, not yes/no switches), so evolution is smooth. Clusters can be labelled "mostly Hawk" or "mostly Dove" during analysis.
+
+Mutation: at reproduction, each gene gets a Gaussian nudge with σ = 5% of its range, clamped to the range. Add a per-gene mutation probability later if needed.
+
+### Energy rules (per tick)
+- Baseline drain: 0.05
+- Movement: 0.01 × speed² (0.04 at speed 2)
+- Sensing: 0.0005 × radius (0.03 at radius 60)
+- Total at the starting genome ≈ 0.12/tick
+- Every useful trait must have a cost, otherwise evolution maxes it out.
+
+### Reproduction (asexual fission)
+- At energy ≥ 100: pay a cost of 10, split the remainder evenly. Parent and child each end at 45.
+- The child spawns adjacent to the parent with a mutated copy of the genome (lineages are spatially clustered).
+- The reproduction cost makes reproduction non-free, so energy is not created from nothing.
+- The reproduction threshold is fixed for the MVP (evolving it is a possible later extension).
+
+### Fitness and success measure
+- Success is **reproduction**, not survival or amount eaten. A strategy is successful if its genome share grows in the population.
+- There is no single "winner". We measure what the population evolves into (strategy and trait frequencies over time).
+- Energy is a fuel tank, not strength, in the core model. Organisms do NOT get stronger by eating. "Energy grows size/strength" is a later toggle.
+
+### Death causes (both logged separately)
+1. **Starvation:** energy reaches 0 from metabolic drain.
+2. **Killed:** energy reaches 0 because of a lost fight or an attack. A fight loss costs energy C and kills only if energy hits 0 (this keeps the Hawk-Dove baseline clean). No old-age rule.
+The ratio of starvation deaths to killed deaths is a useful metric (scarcity-driven world vs. violent world).
+
+---
+
+## 7. Behaviour rules (MVP)
+
+Each organism has three behaviours, mapped to the genome:
+1. **Movement:** head toward the nearest visible food, otherwise wander (small random heading change per tick).
+2. **Food contest:** escalate or back down when two organisms reach the same food (the Hawk-Dove decision).
+3. **Unprovoked aggression:** attack another organism with no food involved. Behind a global toggle and OFF for the MVP and for validation.
+
+Details:
+- **Eating requires enveloping the food** (changed 2026-11-02; was "claimed when within 8 units"). `eating.envelopFraction` sets how far the organism must cover the food: eat distance = body radius + food radius − 2 × food radius × fraction. 0 = bodies just touch (8 units), 0.5 = organism edge reaches the food's centre (5), 1 = food fully inside the organism (2, the default). Organisms stop on top of their target instead of overshooting.
+- Because envelopment makes truly simultaneous arrival rare, a contest happens when one organism eats and another organism that is also heading for that food is within `eating.contestRange` (default 8, i.e. touching the food). `eating.contestRequiresTarget` can drop the "heading for it" condition.
+- **Contest** (two organisms reach the same food in the same tick), with fight cost **C = 30**:
+  - Each organism rolls against its escalation probability to be Hawk or Dove for that contest.
+  - Dove vs. Dove: each gets V/2.
+  - Hawk vs. Dove: Hawk gets V, Dove gets 0.
+  - Hawk vs. Hawk: coin flip picks the winner (gets V), and the loser pays C.
+  - A loser who drops to ≤ 0 dies (cause: "killed").
+  - MVP resolves pairs only. A third arrival keeps looking.
+- **Processing order:** shuffle the organism order each tick using the seeded RNG, otherwise low-index organisms get a systematic advantage.
+- **Neighbour queries:** hide them behind one interface, `GetNeighbours(position, radius)`. Start with brute force. Later swap in a spatial hash grid with identical results (add a test that both return the same answers).
+
+**Validation target:** with V = 20 and C = 30 (C > V), the classic mixed-strategy ESS predicts a Hawk proportion of about V/C ≈ 0.67. Validation run: fixed Hawk/Dove mix, aggression OFF, no mutation on hawkishness. Compare the simulated equilibrium to V/C. This is the milestone that proves the sim is correct. Expect space, patches, and limited sensing to cause some deviation, and that deviation is itself a finding.
+
+**Energy sanity check:** food inflow is 1.5 × 20 = 30 energy/tick. At about 0.12/tick per organism that supports about 250 organisms before reproduction overhead, so expect a steady population of roughly 150-300. If it is wrong, tune only the food spawn rate first: raise it if the population goes extinct early, lower it if the population explodes to the cap. The first goal is a population that stabilizes without crashing, before looking at any strategy result.
+
+**Spatial hash grid (for later):** it does not restrict movement, because positions stay continuous floats. It is a lookup table that divides the arena into coarse cells (about the max sensing radius, with wraparound), so a neighbour query checks only the organism's own cell and the 8 around it, instead of all N organisms. Same results as brute force, just faster. Needed only when populations reach hundreds, and the max sensing radius must stay capped so cell size stays valid.
+
+---
+
+## 8. Logging and config interfaces
+
+Agree on these with the partner before anyone writes code against them.
+
+**Config:** one JSON file per experiment holding the seed and all parameters. The runner saves a copy of the config next to each run's output so every result can be regenerated.
+
+**Per-run log (CSV):** one row every 10 ticks with:
+- tick, population, food count
+- mean and standard deviation of each gene
+- cumulative births, starvation deaths, killed deaths
+
+**Optional contest log** (behind a flag): one row per contest with tick, the two strategies, outcome, and payoffs. This is the raw material for the empirical payoff matrix.
+
+**Other metrics to support:** time to fixation or coexistence, extinction rate across runs, robustness to invasion (seed 5% of a new strategy and see if it spreads), mean fitness (offspring per organism or energy per contest).
+
+**Rigor requirements:** many seeded runs per configuration, confidence intervals, metrics fixed before looking at results, and ablation runs (turn one mechanic on at a time). Finite populations drift, so use populations of a few hundred, a small ongoing mutation rate, and many runs.
+
+---
+
+## 9. Build order (thin vertical slices)
+
+Run and verify each slice before starting the next. Until the viewer exists, drive the sim from the Runner or tests, with no Godot involved.
+
+1. `SimConfig` (JSON), seeded RNG, `World`, `Organism`, `Genome`, and a fixed `Step()`. Food spawns, and organisms exist as plain data. Run from the Runner.
+2. Movement toward nearest food, metabolism, starvation.
+3. Eating (no conflict yet).
+4. Reproduction with mutation.
+5. Food contests (Hawk/Dove), fight costs, aggression behind a toggle.
+6. Logging, plus the Runner: read a config, run headlessly, write a CSV.
+7. **Validation run** against V/C (see section 7).
+8. Spatial hash grid and a benchmark (200 organisms, a few thousand steps, headless) if brute force is too slow.
+9. Godot viewer, built last on top of the same `Sim` library.
+
+---
+
+## 10. Planned extensions (after the MVP works and is validated)
+
+Add in this order, each as a toggle, validating before enabling the next:
+1. **Evolving physical traits** (speed, sensing, body size). Every trait needs a cost and a benefit. Size makes fights asymmetric and breaks the clean Hawk-Dove theory, so validate before turning it on.
+2. **Diet as an evolvable trait** instead of hard-coded species: a continuous diet gene with a tradeoff (plant efficiency goes up as meat efficiency goes down), so herbivores and carnivores can emerge on their own. Hard-coded separate species is a last resort.
+3. **Unprovoked aggression as predation:** a winning attacker takes a fraction of the loser's energy. The loser dies if drained to 0. This is also what "cannibalism" is in this model, since everyone is the same species.
+4. **Kin recognition:** organisms refuse to attack others with a similar inherited "lineage tag" (not magical genome reading). Connects to kin selection (Hamilton's rule). Question: when does kin tolerance evolve, and does it stabilize populations against predation collapse?
+5. **Human-controlled organism** in the Godot viewer (should be nearly free if all organisms act through a common interface). For demos only. Do NOT use human-play data in the paper, since it would likely need a research ethics board review.
+6. Other possibilities: terrain, signalling, coalitions, an RL or LLM-driven agent as one more strategy.
+
+Candidate headline experiments (pick 2-3 and fix them early): "Does a carnivore niche evolve, and under what food scarcity and clumping?", "Does evolving size shift the Hawk-Dove equilibrium?", "What game structure appears under different scarcity and clumping levels?"
+
+Avoid scope creep: no physics-engine detail, no graphics polish before results, no extra death rules, no balancing for fun.
+
+---
+
+## 11. Deadlines
+
+| Date | Milestone |
+|---|---|
+| Tue Nov 3 | Early proposal due (about two paragraphs, answering the template questions). Content: project type, topic and guiding question, resources, aspects and exploration plan, terminology and models |
+| Tue Nov 10 | Firm proposal (optional, graded as the max of the two). Adds Introduction and Related Work paragraphs |
+| ~Nov 6-10 (target) | MVP running and Hawk-Dove validation done |
+| ~Nov 16 (target) | Evolving traits and diet working, first experiments running |
+| Late Nov | In-class presentation: research question, plan and progress, interim results, plus a demo. Spoken naturally, not read from a script |
+| ~Dec 15 | Final paper (about 10 pages in Word, or AAMAS LaTeX format at 7 pages) plus code as a zip. Must describe changes made since the presentation and feedback incorporated |
+
+Paper structure (recommended by the course): Introduction, Related Work, Background (MAS concepts in our own words), Model, Methodology (enough detail to replicate), Results, Discussion, Conclusion.
+
+---
+
+## 12. Current status
+
+- Done: Godot .NET project created, VS Code integrated, .NET 8 SDK installed, `dotnet build` works, Git and GitHub set up and pushed (initial commit).
+- Done (2026-11-02): solution structure (Sim, Runner, Sim.Tests, Godot viewer), and a first untested pass at slices 1-6 plus an early Godot viewer. The viewer was pulled forward from slice 9 on purpose: seeing the sim makes bugs visible that a log never shows. It still only reads sim state.
+- Next: build and run it, fix whatever breaks, tune food spawn rate until the population stabilises, then the validation run (slice 7, `experiments/configs/validation_hawkdove.json`).
+- Partner: the early proposal can be written the day of the deadline from sections 2, 6, and 10.
+- Open questions: renderer choice, who owns which experiments, exact headline experiments, branch workflow with the partner.

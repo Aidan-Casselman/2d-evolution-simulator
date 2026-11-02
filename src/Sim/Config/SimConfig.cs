@@ -1,0 +1,228 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace EvolutionSim.Sim.Config;
+
+/// <summary>
+/// Every tuning value for a run. Loaded from JSON; anything missing from the file keeps the default below.
+/// Nested sections are populated in place, so a JSON file only needs the values it changes.
+/// </summary>
+public sealed class SimConfig
+{
+    public int Seed { get; set; } = 1;
+    public int Ticks { get; set; } = 5000;
+
+    public WorldConfig World { get; set; } = new();
+    public FoodConfig Food { get; set; } = new();
+    public OrganismConfig Organism { get; set; } = new();
+    public GenesConfig Genes { get; set; } = new();
+    public EnergyConfig Energy { get; set; } = new();
+    public ReproductionConfig Reproduction { get; set; } = new();
+    public MutationConfig Mutation { get; set; } = new();
+    public EatingConfig Eating { get; set; } = new();
+    public ContestConfig Contest { get; set; } = new();
+    public AggressionConfig Aggression { get; set; } = new();
+    public LoggingConfig Logging { get; set; } = new();
+
+    public static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        WriteIndented = true,
+        PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+        // A typo in a config key should fail loudly, not silently fall back to a default.
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static SimConfig FromJson(string json) =>
+        JsonSerializer.Deserialize<SimConfig>(json, JsonOptions)
+        ?? throw new InvalidDataException("Config JSON was empty.");
+
+    public static SimConfig LoadFromFile(string path) => FromJson(File.ReadAllText(path));
+
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+
+    /// <summary>Distance between organism and food centres at which the food counts as eaten.</summary>
+    [JsonIgnore]
+    public double EatDistance => Eating.EatDistance(Organism.BodyRadius, Food.Radius);
+
+    /// <summary>Throws if the config is inconsistent. Called by World on construction.</summary>
+    public void Validate()
+    {
+        var errors = new List<string>();
+        void Check(bool ok, string message)
+        {
+            if (!ok) errors.Add(message);
+        }
+
+        Check(Ticks >= 0, "ticks must be >= 0");
+        Check(World.Width > 0 && World.Height > 0, "world width/height must be > 0");
+        Check(Food.SpawnRate >= 0, "food.spawnRate must be >= 0");
+        Check(Food.PatchCount >= 0, "food.patchCount must be >= 0");
+        Check(Food.PatchSigma > 0, "food.patchSigma must be > 0");
+        Check(Food.MaxFood >= 0, "food.maxFood must be >= 0");
+        Check(Food.InitialFood >= 0, "food.initialFood must be >= 0");
+        Check(Food.Radius >= 0, "food.radius must be >= 0");
+        Check(Organism.InitialPopulation >= 0, "organism.initialPopulation must be >= 0");
+        Check(Organism.MaxPopulation >= Organism.InitialPopulation, "organism.maxPopulation must be >= initialPopulation");
+        Check(Organism.BodyRadius > 0, "organism.bodyRadius must be > 0");
+        Check(Organism.StartEnergy > 0, "organism.startEnergy must be > 0");
+        Check(Reproduction.Threshold > Reproduction.Cost, "reproduction.threshold must be > reproduction.cost");
+        Check(Reproduction.Cost >= 0, "reproduction.cost must be >= 0");
+        Check(Mutation.SigmaFraction >= 0, "mutation.sigmaFraction must be >= 0");
+        Check(Eating.EnvelopFraction is >= 0 and <= 1, "eating.envelopFraction must be in [0, 1]");
+        Check(EatDistance >= 0, "eating.envelopFraction too high for this body/food radius (eat distance < 0)");
+        Check(Eating.ContestRange >= 0, "eating.contestRange must be >= 0");
+        Check(Contest.FightCost >= 0, "contest.fightCost must be >= 0");
+        Check(Logging.Interval >= 1, "logging.interval must be >= 1");
+        Check(Genes.InitialHawkFraction is >= 0 and <= 1, "genes.initialHawkFraction must be in [0, 1]");
+        Genes.SensingRadius.Validate("genes.sensingRadius", errors);
+        Genes.Speed.Validate("genes.speed", errors);
+        Genes.Hawkishness.Validate("genes.hawkishness", errors);
+        Genes.Aggression.Validate("genes.aggression", errors);
+        Check(Genes.Hawkishness.Min >= 0 && Genes.Hawkishness.Max <= 1, "genes.hawkishness range must lie in [0, 1]");
+        Check(Genes.Aggression.Min >= 0 && Genes.Aggression.Max <= 1, "genes.aggression range must lie in [0, 1]");
+        Check(Genes.SensingRadius.Min >= 0, "genes.sensingRadius.min must be >= 0");
+        Check(Genes.Speed.Min >= 0, "genes.speed.min must be >= 0");
+
+        if (errors.Count > 0)
+            throw new InvalidOperationException("Invalid SimConfig:\n  " + string.Join("\n  ", errors));
+    }
+}
+
+public sealed class WorldConfig
+{
+    public double Width { get; set; } = 1000;
+    public double Height { get; set; } = 1000;
+}
+
+public sealed class FoodConfig
+{
+    /// <summary>Items per tick. Fractional rates accumulate deterministically (1.5 = 1, 2, 1, 2, ...).</summary>
+    public double SpawnRate { get; set; } = 1.5;
+    /// <summary>Number of fixed Gaussian food patches. 0 = uniform spawning.</summary>
+    public int PatchCount { get; set; } = 8;
+    public double PatchSigma { get; set; } = 50;
+    public int MaxFood { get; set; } = 500;
+    public int InitialFood { get; set; } = 200;
+    /// <summary>V in the Hawk-Dove game.</summary>
+    public double Value { get; set; } = 20;
+    public double Radius { get; set; } = 3;
+}
+
+public sealed class OrganismConfig
+{
+    public int InitialPopulation { get; set; } = 100;
+    /// <summary>Safety cap only, so a bug cannot freeze batch runs.</summary>
+    public int MaxPopulation { get; set; } = 1000;
+    public double BodyRadius { get; set; } = 5;
+    public double StartEnergy { get; set; } = 50;
+    /// <summary>Std dev (radians) of the random heading change per tick while wandering.</summary>
+    public double WanderTurnSigma { get; set; } = 0.3;
+}
+
+public enum HawkishnessInit
+{
+    /// <summary>Uniform random in [min, max].</summary>
+    Uniform,
+    /// <summary>Everyone starts at <see cref="GeneRange.Initial"/>.</summary>
+    Fixed,
+    /// <summary>Pure strategies: max with probability InitialHawkFraction, else min. Used for validation.</summary>
+    Binary,
+}
+
+public sealed class GeneRange
+{
+    public double Min { get; set; }
+    public double Max { get; set; }
+    public double Initial { get; set; }
+    public bool Mutate { get; set; } = true;
+
+    public double Clamp(double value) => Math.Clamp(value, Min, Max);
+
+    internal void Validate(string name, List<string> errors)
+    {
+        if (Max < Min) errors.Add($"{name}: max must be >= min");
+        if (Initial < Min || Initial > Max) errors.Add($"{name}: initial must lie in [min, max]");
+    }
+}
+
+public sealed class GenesConfig
+{
+    public GeneRange SensingRadius { get; set; } = new() { Min = 20, Max = 150, Initial = 60 };
+    public GeneRange Speed { get; set; } = new() { Min = 0.5, Max = 4, Initial = 2 };
+    public GeneRange Hawkishness { get; set; } = new() { Min = 0, Max = 1, Initial = 0.5 };
+    public HawkishnessInit HawkishnessInit { get; set; } = HawkishnessInit.Uniform;
+    /// <summary>Only used with <see cref="HawkishnessInit.Binary"/>.</summary>
+    public double InitialHawkFraction { get; set; } = 0.5;
+    public GeneRange Aggression { get; set; } = new() { Min = 0, Max = 1, Initial = 0 };
+}
+
+public sealed class EnergyConfig
+{
+    public double BaselineDrain { get; set; } = 0.05;
+    /// <summary>Per-tick cost = coeff * speed^2.</summary>
+    public double MoveCostCoeff { get; set; } = 0.01;
+    /// <summary>Per-tick cost = coeff * sensing radius.</summary>
+    public double SenseCostCoeff { get; set; } = 0.0005;
+}
+
+public sealed class ReproductionConfig
+{
+    public double Threshold { get; set; } = 100;
+    public double Cost { get; set; } = 10;
+    /// <summary>Distance from the parent at which the child spawns.</summary>
+    public double ChildOffset { get; set; } = 10;
+}
+
+public sealed class MutationConfig
+{
+    /// <summary>Gaussian nudge std dev as a fraction of each gene's range.</summary>
+    public double SigmaFraction { get; set; } = 0.05;
+}
+
+public sealed class EatingConfig
+{
+    /// <summary>
+    /// How far the organism must cover the food before eating it.
+    /// 0 = bodies just touch, 0.5 = organism edge reaches the food's centre, 1 = food fully enveloped.
+    /// </summary>
+    public double EnvelopFraction { get; set; } = 1.0;
+    /// <summary>
+    /// When an organism eats, another organism whose centre is within this distance of the food
+    /// is also "at" the food and contests it. Default = body radius + food radius (bodies touching the food).
+    /// </summary>
+    public double ContestRange { get; set; } = 8;
+    /// <summary>If true, a contender must also be heading for that food this tick (not just passing by).</summary>
+    public bool ContestRequiresTarget { get; set; } = true;
+
+    public double EatDistance(double bodyRadius, double foodRadius) =>
+        bodyRadius + foodRadius - 2 * foodRadius * EnvelopFraction;
+}
+
+public sealed class ContestConfig
+{
+    /// <summary>If false, a second organism at the food never contests; the first one just eats.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>C in the Hawk-Dove game: paid by the loser of a Hawk-Hawk fight.</summary>
+    public double FightCost { get; set; } = 30;
+}
+
+public sealed class AggressionConfig
+{
+    /// <summary>Unprovoked attacks. OFF for the MVP and for validation.</summary>
+    public bool Enabled { get; set; } = false;
+    /// <summary>Centre-to-centre distance within which an attack can happen.</summary>
+    public double Range { get; set; } = 10;
+}
+
+public sealed class LoggingConfig
+{
+    /// <summary>Ticks between time-series rows.</summary>
+    public int Interval { get; set; } = 10;
+    /// <summary>Write one row per contest (raw material for the empirical payoff matrix).</summary>
+    public bool ContestLog { get; set; } = false;
+}

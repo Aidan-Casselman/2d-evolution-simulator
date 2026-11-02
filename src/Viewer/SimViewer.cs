@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using EvolutionSim.Sim.Config;
+using EvolutionSim.Sim.Core;
+using EvolutionSim.Sim.Logging;
+using Godot;
+
+namespace EvolutionSim.Viewer;
+
+/// <summary>
+/// Runs a World and draws it. Read-only with respect to sim state: the viewer only calls Step() and reads.
+/// All drawing happens in one _Draw() on this node (no node per organism).
+/// </summary>
+public partial class SimViewer : Node2D
+{
+    [Export] public string ConfigPath { get; set; } = "res://experiments/configs/default.json";
+
+    private static readonly double[] SpeedLevels = { 1, 5, 15, 30, 60, 120, 240, 480, 1000, 2000, 5000 };
+    private const int MaxStepsPerFrame = 5000;
+    private const int FlashTicks = 30;
+    private const int GraphSampleInterval = 10;
+
+    private static readonly Color ArenaColor = new(0.07f, 0.08f, 0.10f);
+    private static readonly Color BorderColor = new(0.35f, 0.38f, 0.45f);
+    private static readonly Color PatchColor = new(0.3f, 0.8f, 0.4f, 0.06f);
+    private static readonly Color FoodColor = new(0.35f, 0.85f, 0.35f);
+    private static readonly Color DoveColor = new(0.3f, 0.6f, 1.0f);
+    private static readonly Color HawkColor = new(1.0f, 0.3f, 0.25f);
+    private static readonly Color SelectColor = new(1.0f, 1.0f, 0.4f);
+
+    private SimConfig _config = new();
+    private World _world = null!;
+    private int _seed;
+
+    private Camera2D _camera = null!;
+    private Label _hud = null!;
+    private HudGraph _graph = null!;
+
+    private int _speedIndex = 4; // 60 ticks/s
+    private double _tickAccumulator;
+    private bool _paused;
+    private bool _showSensing;
+    private bool _showPatches = true;
+    private bool _showHelp = true;
+    private int _selectedId = -1;
+    private string _configStatus = "";
+
+    private readonly List<ContestRecord> _flashes = new();
+
+    public override void _Ready()
+    {
+        _config = LoadConfig();
+        _seed = _config.Seed;
+
+        _camera = new Camera2D();
+        AddChild(_camera);
+        _camera.MakeCurrent();
+
+        var layer = new CanvasLayer();
+        AddChild(layer);
+
+        _hud = new Label { Position = new Vector2(12, 10), MouseFilter = Control.MouseFilterEnum.Ignore };
+        _hud.AddThemeFontSizeOverride("font_size", 14);
+        _hud.AddThemeConstantOverride("outline_size", 5);
+        _hud.AddThemeColorOverride("font_outline_color", Colors.Black);
+        layer.AddChild(_hud);
+
+        _graph = new HudGraph { Size = new Vector2(380, 130), MouseFilter = Control.MouseFilterEnum.Ignore };
+        layer.AddChild(_graph);
+
+        ResetWorld(_seed);
+        FitCamera();
+    }
+
+    private SimConfig LoadConfig()
+    {
+        string path = ProjectSettings.GlobalizePath(ConfigPath);
+        if (!File.Exists(path))
+        {
+            _configStatus = $"config not found, using defaults ({ConfigPath})";
+            GD.PushWarning($"SimViewer: {path} not found, using default SimConfig.");
+            return new SimConfig();
+        }
+
+        try
+        {
+            var config = SimConfig.LoadFromFile(path);
+            config.Validate();
+            _configStatus = Path.GetFileName(path);
+            return config;
+        }
+        catch (Exception e)
+        {
+            _configStatus = "CONFIG ERROR, using defaults (see Output)";
+            GD.PushError($"SimViewer: failed to load {path}: {e.Message}");
+            return new SimConfig();
+        }
+    }
+
+    private void ResetWorld(int seed)
+    {
+        _seed = seed;
+        _config.Seed = seed;
+        _world = new World(_config);
+        _flashes.Clear();
+        _selectedId = -1;
+        _tickAccumulator = 0;
+        _graph.Configure(_config.Contest.FightCost > 0 ? Math.Min(1.0, _config.Food.Value / _config.Contest.FightCost) : 1.0);
+        _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).Hawkishness.Mean);
+        QueueRedraw();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_paused && !_world.IsExtinct)
+        {
+            _tickAccumulator += delta * SpeedLevels[_speedIndex];
+            int steps = (int)_tickAccumulator;
+            _tickAccumulator -= steps;
+            if (steps > MaxStepsPerFrame)
+            {
+                steps = MaxStepsPerFrame;
+                _tickAccumulator = 0;
+            }
+            for (int i = 0; i < steps && !_world.IsExtinct; i++)
+                StepOnce();
+        }
+
+        PanWithKeyboard(delta);
+        var viewport = GetViewportRect().Size;
+        _graph.Position = new Vector2(12, viewport.Y - _graph.Size.Y - 12);
+        _hud.Text = BuildHudText();
+        QueueRedraw();
+    }
+
+    private void StepOnce()
+    {
+        _world.Step();
+        _flashes.AddRange(_world.ContestsThisTick);
+        _flashes.RemoveAll(f => _world.Tick - f.Tick > FlashTicks);
+        if (_world.Tick % GraphSampleInterval == 0 || _world.IsExtinct)
+            _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).Hawkishness.Mean);
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    public override void _Draw()
+    {
+        var cfg = _world.Config;
+        float width = (float)cfg.World.Width;
+        float height = (float)cfg.World.Height;
+        float bodyRadius = (float)cfg.Organism.BodyRadius;
+        float foodRadius = (float)cfg.Food.Radius;
+
+        DrawRect(new Rect2(0, 0, width, height), ArenaColor);
+        DrawRect(new Rect2(0, 0, width, height), BorderColor, false, 2f);
+
+        if (_showPatches)
+        {
+            float sigma = (float)cfg.Food.PatchSigma;
+            foreach (var patch in _world.FoodPatches)
+            {
+                DrawCircle(ToV(patch), sigma * 2, PatchColor);
+                DrawCircle(ToV(patch), sigma, PatchColor);
+            }
+        }
+
+        foreach (var food in _world.Food)
+            DrawCircle(ToV(food.Position), Math.Max(foodRadius, 1f), FoodColor);
+
+        Organism? selected = null;
+        foreach (var organism in _world.Organisms)
+        {
+            var pos = ToV(organism.Position);
+            var color = DoveColor.Lerp(HawkColor, (float)organism.Genome.Hawkishness);
+            if (_showSensing)
+                DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 48, new Color(color, 0.18f));
+            DrawCircle(pos, bodyRadius, color);
+            var heading = new Vector2(Mathf.Cos((float)organism.Heading), Mathf.Sin((float)organism.Heading));
+            DrawLine(pos, pos + heading * bodyRadius * 1.6f, new Color(1, 1, 1, 0.7f), 1f);
+            if (organism.Id == _selectedId) selected = organism;
+        }
+
+        foreach (var flash in _flashes)
+        {
+            float age = (_world.Tick - flash.Tick) / (float)FlashTicks;
+            bool hawkHawk = flash.AEscalated && flash.BEscalated;
+            var color = flash.Kind == ContestKind.Attack ? new Color(1, 0.2f, 1)
+                : hawkHawk ? new Color(1, 0.25f, 0.2f)
+                : flash.AEscalated || flash.BEscalated ? new Color(1, 0.65f, 0.2f)
+                : new Color(0.5f, 0.85f, 1);
+            DrawArc(ToV(flash.Position), bodyRadius * (1.5f + 2.5f * age), 0, Mathf.Tau, 24,
+                new Color(color, 1 - age), 1.5f);
+        }
+
+        if (selected != null)
+            DrawSelected(selected, bodyRadius);
+        else
+            _selectedId = -1;
+    }
+
+    private void DrawSelected(Organism organism, float bodyRadius)
+    {
+        var pos = ToV(organism.Position);
+        DrawArc(pos, bodyRadius + 4, 0, Mathf.Tau, 32, SelectColor, 2f);
+        DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 64, new Color(SelectColor, 0.5f), 1f);
+        DrawArc(pos, (float)_world.Config.EatDistance, 0, Mathf.Tau, 24, new Color(SelectColor, 0.8f), 1f);
+
+        if (organism.TargetFoodId < 0) return;
+        foreach (var food in _world.Food)
+        {
+            if (food.Id != organism.TargetFoodId) continue;
+            // Draw along the shortest wrapped path.
+            var delta = _world.Space.Delta(organism.Position, food.Position);
+            DrawLine(pos, pos + new Vector2((float)delta.X, (float)delta.Y), SelectColor, 1f);
+            break;
+        }
+    }
+
+    private static Vector2 ToV(Vec2 v) => new((float)v.X, (float)v.Y);
+
+    // ---------------------------------------------------------------- HUD
+
+    private string BuildHudText()
+    {
+        var p = PopulationSummary.Compute(_world);
+        var s = _world.Stats;
+        var sb = new StringBuilder();
+        var ic = CultureInfo.InvariantCulture;
+
+        sb.AppendLine(string.Format(ic, "{0}   seed {1}   tick {2}   {3} ticks/s{4}{5}",
+            _configStatus, _seed, _world.Tick, SpeedLevels[_speedIndex],
+            _paused ? "   [PAUSED]" : "", _world.IsExtinct ? "   [EXTINCT]" : ""));
+        sb.AppendLine(string.Format(ic, "population {0}   food {1}   max gen {2}   mean energy {3:F1}",
+            p.Population, p.FoodCount, p.MaxGeneration, p.MeanEnergy));
+        sb.AppendLine(string.Format(ic, "hawkishness {0:F3} ± {1:F3}   (ESS V/C = {2:F3})",
+            p.Hawkishness.Mean, p.Hawkishness.StdDev,
+            _config.Contest.FightCost > 0 ? Math.Min(1.0, _config.Food.Value / _config.Contest.FightCost) : 1.0));
+        sb.AppendLine(string.Format(ic, "speed {0:F2} ± {1:F2}   sensing {2:F1} ± {3:F1}   aggression {4:F3}",
+            p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev, p.Aggression.Mean));
+        sb.AppendLine(string.Format(ic, "births {0}   starved {1}   killed {2}   eaten {3}",
+            s.Births, s.StarvationDeaths, s.KilledDeaths, s.FoodEaten));
+        sb.AppendLine(string.Format(ic, "contests {0}   HH {1}   HD {2}   DD {3}   attacks {4}",
+            s.FoodContests, s.HawkHawk, s.HawkDove, s.DoveDove, s.Attacks));
+
+        Organism? selected = null;
+        foreach (var o in _world.Organisms)
+        {
+            if (o.Id == _selectedId)
+            {
+                selected = o;
+                break;
+            }
+        }
+        if (selected != null)
+        {
+            var g = selected.Genome;
+            sb.AppendLine();
+            sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}",
+                selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount));
+            sb.AppendLine(string.Format(ic, "energy {0:F1}   target {1}",
+                selected.Energy, selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering"));
+            sb.AppendLine(string.Format(ic, "sensing {0:F1}  speed {1:F2}  hawk {2:F3}  aggr {3:F3}",
+                g.SensingRadius, g.Speed, g.Hawkishness, g.Aggression));
+        }
+
+        if (_showHelp)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Space pause   .  step   +/- speed   R reset   N next seed");
+            sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph");
+            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help");
+            sb.AppendLine("Colour: blue = dove, red = hawk.  Rings: contests (red HH, orange HD, cyan DD)");
+        }
+        return sb.ToString();
+    }
+
+    // ---------------------------------------------------------------- input / camera
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventKey { Pressed: true, Echo: false } key:
+                HandleKey(key.Keycode);
+                break;
+            case InputEventMouseButton { Pressed: true } button:
+                if (button.ButtonIndex == MouseButton.WheelUp) ZoomAtMouse(1.15f);
+                else if (button.ButtonIndex == MouseButton.WheelDown) ZoomAtMouse(1 / 1.15f);
+                else if (button.ButtonIndex == MouseButton.Left) SelectAt(ScreenToWorld(button.Position));
+                break;
+            case InputEventMouseMotion motion
+                when (motion.ButtonMask & (MouseButtonMask.Right | MouseButtonMask.Middle)) != 0:
+                _camera.Position -= motion.Relative / _camera.Zoom;
+                break;
+        }
+    }
+
+    private void HandleKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.Space: _paused = !_paused; break;
+            case Key.Period:
+                if (!_world.IsExtinct) StepOnce();
+                _paused = true;
+                break;
+            case Key.Equal or Key.KpAdd: _speedIndex = Math.Min(_speedIndex + 1, SpeedLevels.Length - 1); break;
+            case Key.Minus or Key.KpSubtract: _speedIndex = Math.Max(_speedIndex - 1, 0); break;
+            case Key.R: ResetWorld(_seed); break;
+            case Key.N: ResetWorld(_seed + 1); break;
+            case Key.V: _showSensing = !_showSensing; break;
+            case Key.P: _showPatches = !_showPatches; break;
+            case Key.G: _graph.Visible = !_graph.Visible; break;
+            case Key.H: _showHelp = !_showHelp; break;
+            case Key.F: FitCamera(); break;
+            case Key.Escape: _selectedId = -1; break;
+        }
+    }
+
+    private void PanWithKeyboard(double delta)
+    {
+        var dir = Vector2.Zero;
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) dir.X -= 1;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) dir.X += 1;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) dir.Y -= 1;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) dir.Y += 1;
+        if (dir != Vector2.Zero)
+            _camera.Position += dir * (float)(700 * delta) / _camera.Zoom.X;
+    }
+
+    private Vector2 ScreenToWorld(Vector2 screen)
+    {
+        var viewport = GetViewportRect().Size;
+        return _camera.Position + (screen - viewport / 2) / _camera.Zoom.X;
+    }
+
+    private void ZoomAtMouse(float factor)
+    {
+        var mouse = GetViewport().GetMousePosition();
+        var viewport = GetViewportRect().Size;
+        var worldUnderMouse = ScreenToWorld(mouse);
+        float zoom = Mathf.Clamp(_camera.Zoom.X * factor, 0.1f, 40f);
+        _camera.Zoom = new Vector2(zoom, zoom);
+        _camera.Position = worldUnderMouse - (mouse - viewport / 2) / zoom;
+    }
+
+    private void FitCamera()
+    {
+        var viewport = GetViewportRect().Size;
+        float width = (float)_config.World.Width;
+        float height = (float)_config.World.Height;
+        float zoom = Math.Min(viewport.X / width, viewport.Y / height) * 0.95f;
+        _camera.Zoom = new Vector2(zoom, zoom);
+        _camera.Position = new Vector2(width / 2, height / 2);
+    }
+
+    private void SelectAt(Vector2 worldPos)
+    {
+        var point = new Vec2(worldPos.X, worldPos.Y);
+        double radius = Math.Max(_config.Organism.BodyRadius * 2, 12 / _camera.Zoom.X);
+        var nearest = _world.NearestOrganism(point, radius, _ => true);
+        _selectedId = nearest?.Id ?? -1;
+    }
+}
