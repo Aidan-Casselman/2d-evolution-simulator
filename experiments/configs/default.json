@@ -1,19 +1,20 @@
 {
   "seed": 1,
   "ticks": 5000,
-  "world": { "width": 1000, "height": 1000 },
+  "world": { "width": 2000, "height": 2000 },
   "food": {
-    "spawnRate": 1.5,
-    "patchCount": 8,
+    "spawnRate": 3,
+    "patchCount": 32,
     "patchSigma": 50,
-    "maxFood": 500,
-    "initialFood": 200,
+    "maxFood": 2000,
+    "initialFood": 800,
     "value": 20,
-    "radius": 3
+    "radius": 3,
+    "depletion": { "enabled": true, "capacity": 200, "respawnDelay": 300, "staggerStart": true }
   },
   "organism": {
-    "initialPopulation": 100,
-    "maxPopulation": 1000,
+    "initialPopulation": 200,
+    "maxPopulation": 4000,
     "bodyRadius": 5,
     "startEnergy": 50,
     "wanderTurnSigma": 0.3
@@ -33,7 +34,7 @@
   },
   "reproduction": { "threshold": 100, "cost": 10, "childOffset": 10 },
   "mutation": { "sigmaFraction": 0.05 },
-  "eating": { "envelopFraction": 1.0, "contestRange": 8, "contestRequiresTarget": true },
+  "eating": { "envelopFraction": 1.0, "contestRange": 8, "contestRequiresTarget": true, "digestTicks": 10 },
   "contest": { "enabled": true, "fightCost": 30 },
   "aggression": { "enabled": false, "range": 10 },
   "logging": { "interval": 10, "contestLog": false }

@@ -66,6 +66,8 @@ public sealed class SimConfig
         Check(Food.MaxFood >= 0, "food.maxFood must be >= 0");
         Check(Food.InitialFood >= 0, "food.initialFood must be >= 0");
         Check(Food.Radius >= 0, "food.radius must be >= 0");
+        Check(Food.Depletion.Capacity >= 1, "food.depletion.capacity must be >= 1");
+        Check(Food.Depletion.RespawnDelay >= 0, "food.depletion.respawnDelay must be >= 0");
         Check(Organism.InitialPopulation >= 0, "organism.initialPopulation must be >= 0");
         Check(Organism.MaxPopulation >= Organism.InitialPopulation, "organism.maxPopulation must be >= initialPopulation");
         Check(Organism.BodyRadius > 0, "organism.bodyRadius must be > 0");
@@ -76,6 +78,7 @@ public sealed class SimConfig
         Check(Eating.EnvelopFraction is >= 0 and <= 1, "eating.envelopFraction must be in [0, 1]");
         Check(EatDistance >= 0, "eating.envelopFraction too high for this body/food radius (eat distance < 0)");
         Check(Eating.ContestRange >= 0, "eating.contestRange must be >= 0");
+        Check(Eating.DigestTicks >= 0, "eating.digestTicks must be >= 0");
         Check(Contest.FightCost >= 0, "contest.fightCost must be >= 0");
         Check(Logging.Interval >= 1, "logging.interval must be >= 1");
         Check(Genes.InitialHawkFraction is >= 0 and <= 1, "genes.initialHawkFraction must be in [0, 1]");
@@ -95,29 +98,42 @@ public sealed class SimConfig
 
 public sealed class WorldConfig
 {
-    public double Width { get; set; } = 1000;
-    public double Height { get; set; } = 1000;
+    public double Width { get; set; } = 2000;
+    public double Height { get; set; } = 2000;
 }
 
 public sealed class FoodConfig
 {
     /// <summary>Items per tick. Fractional rates accumulate deterministically (1.5 = 1, 2, 1, 2, ...).</summary>
-    public double SpawnRate { get; set; } = 1.5;
+    public double SpawnRate { get; set; } = 6;
     /// <summary>Number of fixed Gaussian food patches. 0 = uniform spawning.</summary>
-    public int PatchCount { get; set; } = 8;
+    public int PatchCount { get; set; } = 32;
     public double PatchSigma { get; set; } = 50;
-    public int MaxFood { get; set; } = 500;
-    public int InitialFood { get; set; } = 200;
+    public int MaxFood { get; set; } = 2000;
+    public int InitialFood { get; set; } = 800;
     /// <summary>V in the Hawk-Dove game.</summary>
     public double Value { get; set; } = 20;
     public double Radius { get; set; } = 3;
+    /// <summary>Patches run out and move. Off = fixed, inexhaustible patches.</summary>
+    public PatchDepletionConfig Depletion { get; set; } = new();
+}
+
+public sealed class PatchDepletionConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>Food items a patch produces before it is exhausted (initial food counts too).</summary>
+    public int Capacity { get; set; } = 200;
+    /// <summary>Ticks an exhausted patch stays dormant before reappearing at a new random position.</summary>
+    public int RespawnDelay { get; set; } = 300;
+    /// <summary>Start each patch with a random supply in [1, capacity] instead of full, so exhaustion is staggered.</summary>
+    public bool StaggerStart { get; set; } = true;
 }
 
 public sealed class OrganismConfig
 {
-    public int InitialPopulation { get; set; } = 100;
+    public int InitialPopulation { get; set; } = 200;
     /// <summary>Safety cap only, so a bug cannot freeze batch runs.</summary>
-    public int MaxPopulation { get; set; } = 1000;
+    public int MaxPopulation { get; set; } = 4000;
     public double BodyRadius { get; set; } = 5;
     public double StartEnergy { get; set; } = 50;
     /// <summary>Std dev (radians) of the random heading change per tick while wandering.</summary>
@@ -198,6 +214,11 @@ public sealed class EatingConfig
     public double ContestRange { get; set; } = 8;
     /// <summary>If true, a contender must also be heading for that food this tick (not just passing by).</summary>
     public bool ContestRequiresTarget { get; set; } = true;
+    /// <summary>
+    /// Digestion pause (handling time): after gaining energy from food, an organism ignores food for this many ticks
+    /// and wanders instead. Caps intake at Value / DigestTicks per tick. 0 = off.
+    /// </summary>
+    public int DigestTicks { get; set; } = 0;
 
     public double EatDistance(double bodyRadius, double foodRadius) =>
         bodyRadius + foodRadius - 2 * foodRadius * EnvelopFraction;

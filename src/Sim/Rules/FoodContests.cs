@@ -17,7 +17,7 @@ internal static class FoodContests
 
         foreach (var eater in order)
         {
-            if (!eater.Alive || eater.LastFoodActionTick == tick) continue;
+            if (!eater.Alive || eater.LastFoodActionTick == tick || eater.IsDigesting(tick)) continue;
 
             // Must have enveloped the food (see EatingConfig.EnvelopFraction), not just touched it.
             var food = world.NearestFood(eater.Position, eatDistance);
@@ -33,12 +33,14 @@ internal static class FoodContests
                 rival = world.NearestOrganism(food.Position, config.Eating.ContestRange, other =>
                     other != eater
                     && other.LastFoodActionTick != tick
+                    && !other.IsDigesting(tick)
                     && (!config.Eating.ContestRequiresTarget || other.TargetFoodId == food.Id));
             }
 
             if (rival == null)
             {
                 eater.Energy += config.Food.Value;
+                StartDigesting(world, eater);
                 continue;
             }
 
@@ -90,6 +92,8 @@ internal static class FoodContests
 
         a.Energy += aPayoff;
         b.Energy += bPayoff;
+        if (aPayoff > 0) StartDigesting(world, a);
+        if (bPayoff > 0) StartDigesting(world, b);
         bool aDied = a.Energy <= 0;
         bool bDied = b.Energy <= 0;
         if (aDied) world.Kill(a, DeathCause.Killed);
@@ -100,4 +104,8 @@ internal static class FoodContests
             a.Id, b.Id, a.Genome.Hawkishness, b.Genome.Hawkishness,
             aHawk, bHawk, winnerId, aPayoff, bPayoff, aDied, bDied));
     }
+
+    /// <summary>Only organisms that actually got food digest; a contest loser can eat again straight away.</summary>
+    private static void StartDigesting(World world, Organism organism) =>
+        organism.DigestEndTick = world.Tick + world.Config.Eating.DigestTicks;
 }

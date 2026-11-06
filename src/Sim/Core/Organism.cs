@@ -40,6 +40,11 @@ public sealed class Organism
     /// <summary>Food this organism steered toward this tick, or -1 when wandering. Used by contests and the viewer.</summary>
     public int TargetFoodId { get; internal set; } = -1;
 
+    /// <summary>First tick at which this organism may eat again (see EatingConfig.DigestTicks).</summary>
+    public int DigestEndTick { get; internal set; }
+
+    public bool IsDigesting(int tick) => tick < DigestEndTick;
+
     // One food interaction and one attack per organism per tick.
     internal int LastFoodActionTick = -1;
     internal int LastAttackTick = -1;

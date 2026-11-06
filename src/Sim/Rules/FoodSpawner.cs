@@ -4,15 +4,25 @@ namespace EvolutionSim.Sim.Rules;
 
 internal static class FoodSpawner
 {
-    public static void CreatePatches(World world, List<Vec2> patches)
+    public static void CreatePatches(World world, List<FoodPatch> patches)
     {
+        var depletion = world.Config.Food.Depletion;
         for (int i = 0; i < world.Config.Food.PatchCount; i++)
-            patches.Add(new Vec2(world.Rng.Range(0, world.Space.Width), world.Rng.Range(0, world.Space.Height)));
+        {
+            var patch = new FoodPatch(RandomPosition(world), depletion.Capacity);
+            // Random starting supply so patches do not all run out in the same window.
+            if (depletion.Enabled && depletion.StaggerStart)
+                patch.Remaining = 1 + world.Rng.NextInt(depletion.Capacity);
+            patches.Add(patch);
+        }
     }
 
     public static void SpawnForTick(World world)
     {
-        world.FoodSpawnAccumulator += world.Config.Food.SpawnRate;
+        if (world.Config.Food.Depletion.Enabled)
+            RespawnDormantPatches(world);
+
+        world.FoodSpawnAccumulator += world.Config.Food.SpawnRate * ActiveFraction(world);
         while (world.FoodSpawnAccumulator >= 1)
         {
             world.FoodSpawnAccumulator -= 1;
@@ -23,19 +33,76 @@ internal static class FoodSpawner
     public static bool TrySpawnOne(World world)
     {
         if (world.Food.Count >= world.Config.Food.MaxFood) return false;
-        world.AddFood(SamplePosition(world));
+
+        var patches = world.FoodPatches;
+        if (patches.Count == 0)
+        {
+            world.AddFood(RandomPosition(world));
+            return true;
+        }
+
+        var patch = PickActivePatch(world);
+        if (patch == null) return false; // every patch is dormant
+
+        var rng = world.Rng;
+        double sigma = world.Config.Food.PatchSigma;
+        world.AddFood(new Vec2(patch.Position.X + rng.NextGaussian() * sigma, patch.Position.Y + rng.NextGaussian() * sigma));
+
+        var depletion = world.Config.Food.Depletion;
+        if (depletion.Enabled && --patch.Remaining <= 0)
+        {
+            patch.Active = false;
+            patch.RespawnTick = world.Tick + depletion.RespawnDelay;
+            world.Stats.PatchesExhausted++;
+        }
         return true;
     }
 
-    private static Vec2 SamplePosition(World world)
+    /// <summary>
+    /// Share of patches currently producing. Each active patch contributes spawnRate / patchCount,
+    /// so a dormant patch removes its share instead of handing it to the others. 1 when depletion is off.
+    /// </summary>
+    private static double ActiveFraction(World world)
     {
-        var rng = world.Rng;
         var patches = world.FoodPatches;
-        if (patches.Count == 0)
-            return new Vec2(rng.Range(0, world.Space.Width), rng.Range(0, world.Space.Height));
-
-        var centre = patches[rng.NextInt(patches.Count)];
-        double sigma = world.Config.Food.PatchSigma;
-        return new Vec2(centre.X + rng.NextGaussian() * sigma, centre.Y + rng.NextGaussian() * sigma);
+        if (!world.Config.Food.Depletion.Enabled || patches.Count == 0) return 1;
+        int active = 0;
+        foreach (var patch in patches)
+            if (patch.Active) active++;
+        return (double)active / patches.Count;
     }
+
+    private static FoodPatch? PickActivePatch(World world)
+    {
+        var patches = world.FoodPatches;
+        if (!world.Config.Food.Depletion.Enabled)
+            return patches[world.Rng.NextInt(patches.Count)];
+
+        int activeCount = 0;
+        foreach (var patch in patches)
+            if (patch.Active) activeCount++;
+        if (activeCount == 0) return null;
+
+        int pick = world.Rng.NextInt(activeCount);
+        foreach (var patch in patches)
+        {
+            if (!patch.Active) continue;
+            if (pick-- == 0) return patch;
+        }
+        return null;
+    }
+
+    private static void RespawnDormantPatches(World world)
+    {
+        foreach (var patch in world.FoodPatches)
+        {
+            if (patch.Active || world.Tick < patch.RespawnTick) continue;
+            patch.Position = RandomPosition(world);
+            patch.Remaining = world.Config.Food.Depletion.Capacity;
+            patch.Active = true;
+        }
+    }
+
+    private static Vec2 RandomPosition(World world) =>
+        new(world.Rng.Range(0, world.Space.Width), world.Rng.Range(0, world.Space.Height));
 }

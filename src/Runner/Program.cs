@@ -112,6 +112,7 @@ public static class Program
             hawkDove = stats.HawkDove,
             doveDove = stats.DoveDove,
             attacks = stats.Attacks,
+            patchesExhausted = stats.PatchesExhausted,
             elapsedSeconds = stopwatch.Elapsed.TotalSeconds,
         };
         File.WriteAllText(Path.Combine(outDir, "summary.json"),
@@ -122,7 +123,8 @@ public static class Program
             Console.WriteLine();
             Console.WriteLine($"Done in {stopwatch.Elapsed.TotalSeconds:F2}s. {(world.IsExtinct ? "EXTINCT. " : "")}Output: {Path.GetFullPath(outDir)}");
             Console.WriteLine($"Births {stats.Births}, starved {stats.StarvationDeaths}, killed {stats.KilledDeaths}, " +
-                              $"contests {stats.FoodContests} (HH {stats.HawkHawk} / HD {stats.HawkDove} / DD {stats.DoveDove})");
+                              $"contests {stats.FoodContests} (HH {stats.HawkHawk} / HD {stats.HawkDove} / DD {stats.DoveDove})" +
+                              (config.Food.Depletion.Enabled ? $", patches exhausted {stats.PatchesExhausted}" : ""));
         }
         return 0;
     }

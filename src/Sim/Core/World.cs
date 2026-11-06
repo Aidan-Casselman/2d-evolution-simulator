@@ -10,7 +10,7 @@ public sealed class World
 {
     private readonly List<Organism> _organisms = new();
     private readonly List<Food> _food = new();
-    private readonly List<Vec2> _patches = new();
+    private readonly List<FoodPatch> _patches = new();
     private readonly List<Organism> _order = new();
     private readonly List<ContestRecord> _contests = new();
     private readonly List<Food> _foodScratch = new();
@@ -51,7 +51,7 @@ public sealed class World
     /// <summary>Living organisms (dead ones are removed at the end of each tick).</summary>
     public IReadOnlyList<Organism> Organisms => _organisms;
     public IReadOnlyList<Food> Food => _food;
-    public IReadOnlyList<Vec2> FoodPatches => _patches;
+    public IReadOnlyList<FoodPatch> FoodPatches => _patches;
     /// <summary>Contests and attacks resolved during the most recent tick.</summary>
     public IReadOnlyList<ContestRecord> ContestsThisTick => _contests;
 

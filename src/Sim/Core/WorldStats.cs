@@ -8,6 +8,8 @@ public sealed class WorldStats
     public long KilledDeaths { get; internal set; }
     public long FoodSpawned { get; internal set; }
     public long FoodEaten { get; internal set; }
+    /// <summary>Patches that ran out of food (patch depletion only).</summary>
+    public long PatchesExhausted { get; internal set; }
 
     public long FoodContests { get; internal set; }
     public long HawkHawk { get; internal set; }

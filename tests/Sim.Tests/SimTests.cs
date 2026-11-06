@@ -79,6 +79,28 @@ public class EatingTests
     }
 
     [Fact]
+    public void DigestingOrganismIgnoresFoodUntilPauseEnds()
+    {
+        var config = EmptyWorldConfig();
+        config.Eating.DigestTicks = 10;
+        var world = new World(config);
+        world.AddFood(new Vec2(500, 500));
+        world.AddFood(new Vec2(500, 500));
+        var organism = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 0.5, 0, 0), parent: null);
+
+        world.Step(); // tick 1: eats one, digests until tick 11
+        Assert.Single(world.Food);
+        Assert.True(organism.IsDigesting(world.Tick));
+
+        for (int i = 0; i < 9; i++) world.Step(); // ticks 2-10: food in reach but ignored
+        Assert.Single(world.Food);
+        Assert.Equal(-1, organism.TargetFoodId);
+
+        for (int i = 0; i < 30; i++) world.Step(); // pause over: walks back and eats
+        Assert.Empty(world.Food);
+    }
+
+    [Fact]
     public void FoodMustBeEnvelopedNotJustTouched()
     {
         var config = EmptyWorldConfig();
@@ -139,5 +161,96 @@ public class EatingTests
         var energies = new[] { a.Energy, b.Energy }.OrderBy(e => e).ToArray();
         Assert.Equal(50 - drain - 30, energies[0], 9);
         Assert.Equal(50 - drain + 20, energies[1], 9);
+    }
+}
+
+public class PatchDepletionTests
+{
+    private static SimConfig OnePatch(bool depletion) => new()
+    {
+        Seed = 3,
+        Food =
+        {
+            PatchCount = 1,
+            SpawnRate = 1,
+            InitialFood = 0,
+            MaxFood = 10_000,
+            Depletion = { Enabled = depletion, Capacity = 5, RespawnDelay = 10, StaggerStart = false },
+        },
+        Organism = { InitialPopulation = 0 },
+    };
+
+    [Fact]
+    public void PatchExhaustsThenRespawnsElsewhereAfterDelay()
+    {
+        var world = new World(OnePatch(depletion: true));
+        var patch = world.FoodPatches[0];
+        var start = patch.Position;
+
+        for (int i = 0; i < 5; i++) world.Step();
+        Assert.False(patch.Active);
+        Assert.Equal(5, world.Food.Count);
+        Assert.Equal(1, world.Stats.PatchesExhausted);
+
+        // Dormant: nothing spawns until the respawn tick (5 + 10 = 15).
+        for (int i = 0; i < 9; i++) world.Step();
+        Assert.False(patch.Active);
+        Assert.Equal(5, world.Food.Count);
+
+        world.Step();
+        Assert.True(patch.Active);
+        Assert.NotEqual(start, patch.Position);
+        Assert.Equal(6, world.Food.Count);
+        Assert.Equal(4, patch.Remaining);
+    }
+
+    [Fact]
+    public void DisabledDepletionKeepsPatchesForever()
+    {
+        var world = new World(OnePatch(depletion: false));
+        var start = world.FoodPatches[0].Position;
+        for (int i = 0; i < 50; i++) world.Step();
+        Assert.True(world.FoodPatches[0].Active);
+        Assert.Equal(start, world.FoodPatches[0].Position);
+        Assert.Equal(50, world.Food.Count);
+    }
+
+    [Fact]
+    public void DormantPatchesReduceInflowInsteadOfBoostingOthers()
+    {
+        var config = new SimConfig
+        {
+            Food =
+            {
+                PatchCount = 4,
+                SpawnRate = 4,
+                InitialFood = 0,
+                MaxFood = 10_000,
+                Depletion = { Enabled = true, Capacity = 1_000, RespawnDelay = 1_000, StaggerStart = false },
+            },
+            Organism = { InitialPopulation = 0 },
+        };
+        var world = new World(config);
+        for (int i = 0; i < 3; i++)
+        {
+            world.FoodPatches[i].Active = false;
+            world.FoodPatches[i].RespawnTick = 1_000;
+        }
+
+        for (int i = 0; i < 100; i++) world.Step();
+
+        // One of four patches active: 1 food/tick, not the full 4.
+        Assert.Equal(100, world.Food.Count);
+        Assert.Equal(900, world.FoodPatches[3].Remaining);
+    }
+
+    [Fact]
+    public void StaggerStartGivesPatchesDifferentSupplies()
+    {
+        var config = new SimConfig { Food = { PatchCount = 32, InitialFood = 0, Depletion = { Enabled = true } } };
+        var world = new World(config);
+        var supplies = world.FoodPatches.Select(p => p.Remaining).ToList();
+        Assert.All(supplies, r => Assert.InRange(r, 1, config.Food.Depletion.Capacity));
+        Assert.True(supplies.Distinct().Count() > 10);
     }
 }

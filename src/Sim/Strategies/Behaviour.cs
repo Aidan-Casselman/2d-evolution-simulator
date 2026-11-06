@@ -12,7 +12,10 @@ public static class Behaviour
     public static void Move(World world, Organism organism)
     {
         double step = organism.Genome.Speed;
-        var target = world.NearestFood(organism.Position, organism.Genome.SensingRadius);
+        // A digesting organism ignores food and wanders.
+        var target = organism.IsDigesting(world.Tick)
+            ? null
+            : world.NearestFood(organism.Position, organism.Genome.SensingRadius);
 
         if (target != null)
         {

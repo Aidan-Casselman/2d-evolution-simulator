@@ -138,17 +138,21 @@ These are starting guesses and all live in `SimConfig` (JSON). Tuning is a numbe
 ### World
 | Parameter | Value |
 |---|---|
-| Arena | 1000 × 1000 units, wrapping edges (continuous float positions) |
+| Arena | 2000 × 2000 units, wrapping edges (continuous float positions) |
 | Time | Fixed timestep, 1 tick = 1 unit |
 | Run length | 5,000 ticks |
-| Food spawn rate | 1.5 items/tick |
-| Food layout | 8 fixed patches (Gaussian σ = 50). Patch count 0 means uniform spawning (for comparison) |
-| Max food on map | 500 |
+| Food spawn rate | 6 items/tick (built-in default). `default.json` uses 3 since 2026-11-06 to keep the population around 300-400 with patch depletion and digestion on |
+| Food layout | 32 fixed patches (Gaussian σ = 50). Patch count 0 means uniform spawning (for comparison) |
+| Max food on map | 2,000 |
 | Food value V | 20 energy |
-| Starting population | 100 |
-| Hard population cap | 1,000 (safety only, so a bug cannot freeze batch runs) |
+| Starting population | 200 |
+| Hard population cap | 4,000 (safety only, so a bug cannot freeze batch runs) |
 
 Patchy food is deliberate: with uniform food, organisms can walk around each other and the Hawk-Dove dilemma never appears.
+
+**Patch depletion** (added 2026-11-06, toggle `food.depletion.enabled`; on in `default.json`, off in the built-in defaults so validation keeps fixed patches). Each patch produces `food.depletion.capacity` items (default 200, initial food included), then goes dormant for `food.depletion.respawnDelay` ticks (default 300) and reappears at a new uniformly random position with full capacity. Food already on the ground stays. Each active patch produces `spawnRate / patchCount` per tick on average, so dormant patches reduce total food inflow (a real shortage) rather than handing their share to the active ones. `food.depletion.staggerStart` (default on) starts each patch with a random supply in [1, capacity] so patches do not all run out together. With depletion off, runs reproduce the fixed-patch results exactly (same RNG draws).
+
+Changed 2026-11-06: the first version kept total inflow fixed and split it across active patches. That caused a feedback loop: patches started in sync, each exhaustion sped up the rest, all 32 died within ~200 ticks, and each respawned patch then got the full 6 food/tick (about 30× normal) and dumped its 200 food in ~33 ticks.
 
 ### Organism
 - Body radius fixed at 5 (size evolution is a later extension).
@@ -202,6 +206,7 @@ Each organism has three behaviours, mapped to the genome:
 
 Details:
 - **Eating requires enveloping the food** (changed 2026-11-02; was "claimed when within 8 units"). `eating.envelopFraction` sets how far the organism must cover the food: eat distance = body radius + food radius − 2 × food radius × fraction. 0 = bodies just touch (8 units), 0.5 = organism edge reaches the food's centre (5), 1 = food fully inside the organism (2, the default). Organisms stop on top of their target instead of overshooting.
+- **Digestion pause** (added 2026-11-06, `eating.digestTicks`; 10 in `default.json`, 0 = off in the built-in defaults and validation). After gaining energy from food (eating alone, a Dove-Dove share, or winning a contest), an organism ignores food for that many ticks and wanders instead. It cannot eat or be drawn into a food contest while digesting. A contest loser does not digest. This is handling time: it caps intake at V / digestTicks per tick (2 energy/tick at the defaults), so one organism can no longer strip a patch, and later arrivals get a share.
 - Because envelopment makes truly simultaneous arrival rare, a contest happens when one organism eats and another organism that is also heading for that food is within `eating.contestRange` (default 8, i.e. touching the food). `eating.contestRequiresTarget` can drop the "heading for it" condition.
 - **Contest** (two organisms reach the same food in the same tick), with fight cost **C = 30**:
   - Each organism rolls against its escalation probability to be Hawk or Dove for that contest.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
@@ -161,10 +162,16 @@ public partial class SimViewer : Node2D
         if (_showPatches)
         {
             float sigma = (float)cfg.Food.PatchSigma;
+            var depletion = cfg.Food.Depletion;
             foreach (var patch in _world.FoodPatches)
             {
-                DrawCircle(ToV(patch), sigma * 2, PatchColor);
-                DrawCircle(ToV(patch), sigma, PatchColor);
+                if (!patch.Active) continue;
+                var color = PatchColor;
+                // Fade as the patch runs out (never fully invisible while still active).
+                if (depletion.Enabled)
+                    color.A *= 0.25f + 0.75f * patch.Remaining / (float)depletion.Capacity;
+                DrawCircle(ToV(patch.Position), sigma * 2, color);
+                DrawCircle(ToV(patch.Position), sigma, color);
             }
         }
 
@@ -243,6 +250,9 @@ public partial class SimViewer : Node2D
             p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev, p.Aggression.Mean));
         sb.AppendLine(string.Format(ic, "births {0}   starved {1}   killed {2}   eaten {3}",
             s.Births, s.StarvationDeaths, s.KilledDeaths, s.FoodEaten));
+        if (_config.Food.Depletion.Enabled && _world.FoodPatches.Count > 0)
+            sb.AppendLine(string.Format(ic, "patches active {0}/{1}   exhausted so far {2}",
+                _world.FoodPatches.Count(fp => fp.Active), _world.FoodPatches.Count, s.PatchesExhausted));
         sb.AppendLine(string.Format(ic, "contests {0}   HH {1}   HD {2}   DD {3}   attacks {4}",
             s.FoodContests, s.HawkHawk, s.HawkDove, s.DoveDove, s.Attacks));
 
@@ -262,7 +272,9 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}",
                 selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount));
             sb.AppendLine(string.Format(ic, "energy {0:F1}   target {1}",
-                selected.Energy, selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering"));
+                selected.Energy,
+                selected.IsDigesting(_world.Tick) ? string.Format(ic, "digesting ({0} ticks)", selected.DigestEndTick - _world.Tick)
+                : selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering"));
             sb.AppendLine(string.Format(ic, "sensing {0:F1}  speed {1:F2}  hawk {2:F3}  aggr {3:F3}",
                 g.SensingRadius, g.Speed, g.Hawkishness, g.Aggression));
         }
