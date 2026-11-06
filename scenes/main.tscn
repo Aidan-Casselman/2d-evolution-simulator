@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://blvdtf4osu6tn"]
 
-[ext_resource type="Script" path="res://src/Viewer/SimViewer.cs" id="1_viewer"]
+[ext_resource type="Script" uid="uid://c833d4msbt8to" path="res://src/Viewer/SimViewer.cs" id="1_viewer"]
 
-[node name="Main" type="Node2D"]
+[node name="Main" type="Node2D" unique_id=1914501192]
 script = ExtResource("1_viewer")
