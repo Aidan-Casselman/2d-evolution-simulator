@@ -26,18 +26,36 @@ dotnet build EvolutionSim.sln
 dotnet run --project src/Runner -c Release -- experiments/configs/default.json
 ```
 
-Options: `--seed N`, `--ticks N`, `--out DIR`, `--contest-log`, `--quiet`. Output goes to `results/<config name>/seed_<seed>/`:
+Options: `--seed N`, `--ticks N`, `--out DIR`, `--set section.key=value` (repeatable, any config value, e.g. `--set food.spawnRate=2 --set genes.hawkishnessInit=Binary`), `--contest-log`, `--quiet`. Output goes to `results/<config name>/seed_<seed>/`:
 
 - `timeseries.csv`: one row every `logging.interval` ticks (population, food, mean/sd of each gene, cumulative births and deaths by cause, contest counts)
-- `contests.csv`: one row per contest (only with `logging.contestLog` or `--contest-log`)
-- `config.original.json`, `config.resolved.json`: the exact config used, so the run can be regenerated
+- `patches.csv`: the same every interval, split per food patch, plus patch `-1` for everything outside all patches (`logging.patchLog`, on by default). An organism or event belongs to the nearest patch centre within `logging.patchRadius` (100).
+- `organisms.csv`: every living organism (position, energy, lineage, genes, patch) every `logging.snapshotInterval` ticks (500; 0 = off). For trait scatter plots and lineages.
+- `contests.csv`: one row per contest, including its patch (only with `logging.contestLog` or `--contest-log`)
+- `config.original.json`, `config.resolved.json`: the exact config used (overrides included), so the run can be regenerated
 - `summary.json`: final numbers, plus the V/C ESS prediction
 
-Validation run (pure Hawks and Doves, no mutation, compare final hawk fraction to V/C ≈ 0.667):
+## Batch runs
+
+[experiments/scripts/run_batch.py](experiments/scripts/run_batch.py) builds the Runner once, then runs every (condition, seed) in parallel. It uses only the Python standard library.
 
 ```
-dotnet run --project src/Runner -c Release -- experiments/configs/validation_hawkdove.json
+python experiments/scripts/run_batch.py experiments/configs/default.json --name scarcity_clumping --seeds 1-30 --sweep food.patchCount=0,8 --sweep food.spawnRate=1.0,1.5,2.0
 ```
+
+- `--sweep key=v1,v2,...` (repeatable): every combination becomes a condition. `--set key=value` applies to all runs.
+- Output: `results/<name>/<condition>/seed_<n>/`, plus `batch_summary.csv` (one row per run, every `summary.json` field and the sweep values) and `batch.json` (command, git commit, seeds, conditions).
+- Re-running the same command skips runs that already have a `summary.json`, so an interrupted batch resumes. `--force` redoes them. `--jobs N` limits parallelism (default: all cores).
+
+Validation (pure Hawks and Doves, no mutation; compare the hawk share to V/C ≈ 0.667):
+
+```
+python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.json --name validation --seeds 1-20 --sweep food.patchCount=0,8
+```
+
+## Neighbour lookups
+
+`spatial.index` is `Grid` (default) or `BruteForce`; `spatial.cellSize` (75) only affects speed. Both give identical runs (tested), so `BruteForce` is there as a reference.
 
 ## Viewer
 

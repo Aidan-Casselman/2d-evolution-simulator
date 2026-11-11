@@ -25,9 +25,15 @@ public sealed class World
         Config = config;
         Rng = new SimRandom(config.Seed);
         Space = new Torus(config.World.Width, config.World.Height);
-        Index = new BruteForceIndex(this);
+        Index = config.Spatial.Index switch
+        {
+            SpatialIndexKind.Grid => new SpatialHashGrid(this, config.Spatial.CellSize),
+            SpatialIndexKind.BruteForce => new BruteForceIndex(this),
+            _ => throw new ArgumentOutOfRangeException(nameof(config), config.Spatial.Index, "Unknown spatial index"),
+        };
 
         FoodSpawner.CreatePatches(this, _patches);
+        Stats = new WorldStats(_patches.Count);
         for (int i = 0; i < config.Food.InitialFood; i++)
             FoodSpawner.TrySpawnOne(this);
 
@@ -37,13 +43,14 @@ public sealed class World
             var position = new Vec2(Rng.Range(0, Space.Width), Rng.Range(0, Space.Height));
             AddOrganism(position, Rng.NextAngle(), config.Organism.StartEnergy, genome, parent: null);
         }
+        Index.Rebuild();
     }
 
     public SimConfig Config { get; }
     public SimRandom Rng { get; }
     public Torus Space { get; }
     public INeighbourIndex Index { get; }
-    public WorldStats Stats { get; } = new();
+    public WorldStats Stats { get; }
 
     /// <summary>Ticks completed so far. 0 before the first Step().</summary>
     public int Tick { get; private set; }
@@ -88,6 +95,35 @@ public sealed class World
 
         _organisms.RemoveAll(o => !o.Alive);
         _food.RemoveAll(f => f.Consumed);
+        // So queries between ticks (viewer selection, tests) see newborns.
+        Index.Rebuild();
+    }
+
+    /// <summary>
+    /// Index of the nearest food patch within logging.patchRadius, or -1 if outside every patch.
+    /// Used for analysis attribution only; it never changes what happens in the sim.
+    /// </summary>
+    public int PatchIndexOf(Vec2 position)
+    {
+        double r2 = Config.Logging.PatchRadius * Config.Logging.PatchRadius;
+        int best = -1;
+        double bestDistSq = double.MaxValue;
+        for (int i = 0; i < _patches.Count; i++)
+        {
+            double d = Space.DistanceSquared(position, _patches[i]);
+            if (d <= r2 && d < bestDistSq)
+            {
+                best = i;
+                bestDistSq = d;
+            }
+        }
+        return best;
+    }
+
+    internal PatchCounters PatchCountersAt(Vec2 position)
+    {
+        int patch = PatchIndexOf(position);
+        return patch < 0 ? Stats.Outside : Stats.Patches[patch];
     }
 
     /// <summary>Nearest uneaten food within radius, ties broken by id. Null if none.</summary>
@@ -132,6 +168,7 @@ public sealed class World
         var food = new Food(_nextFoodId++, Space.Wrap(position));
         _food.Add(food);
         Stats.FoodSpawned++;
+        PatchCountersAt(food.Position).FoodSpawned++;
         return food;
     }
 
@@ -152,6 +189,7 @@ public sealed class World
         {
             parent.ChildCount++;
             Stats.Births++;
+            PatchCountersAt(organism.Position).Births++;
         }
         return organism;
     }
@@ -162,8 +200,17 @@ public sealed class World
         organism.Alive = false;
         organism.DeathCause = cause;
         _aliveCount--;
-        if (cause == DeathCause.Starvation) Stats.StarvationDeaths++;
-        else Stats.KilledDeaths++;
+        var patch = PatchCountersAt(organism.Position);
+        if (cause == DeathCause.Starvation)
+        {
+            Stats.StarvationDeaths++;
+            patch.StarvationDeaths++;
+        }
+        else
+        {
+            Stats.KilledDeaths++;
+            patch.KilledDeaths++;
+        }
     }
 
     internal void RecordContest(ContestRecord record) => _contests.Add(record);

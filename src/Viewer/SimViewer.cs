@@ -26,6 +26,7 @@ public partial class SimViewer : Node2D
     private static readonly Color ArenaColor = new(0.07f, 0.08f, 0.10f);
     private static readonly Color BorderColor = new(0.35f, 0.38f, 0.45f);
     private static readonly Color PatchColor = new(0.3f, 0.8f, 0.4f, 0.06f);
+    private static readonly Color PatchLabelColor = new(0.5f, 0.9f, 0.6f, 0.45f);
     private static readonly Color FoodColor = new(0.35f, 0.85f, 0.35f);
     private static readonly Color DoveColor = new(0.3f, 0.6f, 1.0f);
     private static readonly Color HawkColor = new(1.0f, 0.3f, 0.25f);
@@ -161,10 +162,16 @@ public partial class SimViewer : Node2D
         if (_showPatches)
         {
             float sigma = (float)cfg.Food.PatchSigma;
-            foreach (var patch in _world.FoodPatches)
+            float statsRadius = (float)cfg.Logging.PatchRadius;
+            for (int i = 0; i < _world.FoodPatches.Count; i++)
             {
-                DrawCircle(ToV(patch), sigma * 2, PatchColor);
-                DrawCircle(ToV(patch), sigma, PatchColor);
+                var centre = ToV(_world.FoodPatches[i]);
+                DrawCircle(centre, sigma * 2, PatchColor);
+                DrawCircle(centre, sigma, PatchColor);
+                // Boundary used for patches.csv attribution; outside every ring counts as patch -1.
+                DrawArc(centre, statsRadius, 0, Mathf.Tau, 64, PatchLabelColor, 1f);
+                DrawString(ThemeDB.FallbackFont, centre + new Vector2(-8, -statsRadius - 6), i.ToString(),
+                    HorizontalAlignment.Left, -1, 18, PatchLabelColor);
             }
         }
 
@@ -261,8 +268,10 @@ public partial class SimViewer : Node2D
             sb.AppendLine();
             sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}",
                 selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount));
-            sb.AppendLine(string.Format(ic, "energy {0:F1}   target {1}",
-                selected.Energy, selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering"));
+            int patch = _world.PatchIndexOf(selected.Position);
+            sb.AppendLine(string.Format(ic, "energy {0:F1}   target {1}   patch {2}",
+                selected.Energy, selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering",
+                patch >= 0 ? patch.ToString(ic) : "outside"));
             sb.AppendLine(string.Format(ic, "sensing {0:F1}  speed {1:F2}  hawk {2:F3}  aggr {3:F3}",
                 g.SensingRadius, g.Speed, g.Hawkishness, g.Aggression));
         }

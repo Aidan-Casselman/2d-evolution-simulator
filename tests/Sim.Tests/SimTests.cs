@@ -141,3 +141,110 @@ public class EatingTests
         Assert.Equal(50 - drain + 20, energies[1], 9);
     }
 }
+
+public class SpatialIndexTests
+{
+    [Fact]
+    public void GridQueriesMatchBruteForce()
+    {
+        var config = new SimConfig { Seed = 3 };
+        config.Spatial.CellSize = 40;
+        var world = new World(config);
+        for (int i = 0; i < 200; i++) world.Step();
+
+        var grid = new SpatialHashGrid(world, 40);
+        var brute = new BruteForceIndex(world);
+        grid.Rebuild();
+
+        var rng = new SimRandom(99);
+        var gridOrganisms = new List<Organism>();
+        var bruteOrganisms = new List<Organism>();
+        var gridFood = new List<Food>();
+        var bruteFood = new List<Food>();
+        for (int i = 0; i < 2000; i++)
+        {
+            // Include points near and on the wrap edges, and radii up to larger than the arena.
+            var p = new Vec2(rng.Range(-1, 1001), rng.Range(-1, 1001));
+            p = world.Space.Wrap(p);
+            double r = i % 50 == 0 ? 700 : rng.Range(0, 160);
+
+            grid.QueryOrganisms(p, r, gridOrganisms);
+            brute.QueryOrganisms(p, r, bruteOrganisms);
+            Assert.Equal(bruteOrganisms.Select(o => o.Id).Order(), gridOrganisms.Select(o => o.Id).Order());
+
+            grid.QueryFood(p, r, gridFood);
+            brute.QueryFood(p, r, bruteFood);
+            Assert.Equal(bruteFood.Select(f => f.Id).Order(), gridFood.Select(f => f.Id).Order());
+        }
+    }
+
+    [Fact]
+    public void GridAndBruteForceProduceIdenticalRuns()
+    {
+        static List<(int, double, double, double)> Run(SpatialIndexKind kind)
+        {
+            var config = new SimConfig { Seed = 11 };
+            config.Spatial.Index = kind;
+            var world = new World(config);
+            for (int i = 0; i < 600; i++) world.Step();
+            return world.Organisms.Select(o => (o.Id, o.Position.X, o.Position.Y, o.Energy)).ToList();
+        }
+
+        Assert.Equal(Run(SpatialIndexKind.BruteForce), Run(SpatialIndexKind.Grid));
+    }
+}
+
+public class PatchAttributionTests
+{
+    [Fact]
+    public void PatchCountersAddUpToGlobalCounters()
+    {
+        var world = new World(new SimConfig { Seed = 5 });
+        for (int i = 0; i < 1000; i++) world.Step();
+
+        var s = world.Stats;
+        var all = s.Patches.Append(s.Outside).ToList();
+        Assert.Equal(s.Births, all.Sum(p => p.Births));
+        Assert.Equal(s.StarvationDeaths, all.Sum(p => p.StarvationDeaths));
+        Assert.Equal(s.KilledDeaths, all.Sum(p => p.KilledDeaths));
+        Assert.Equal(s.FoodSpawned, all.Sum(p => p.FoodSpawned));
+        Assert.Equal(s.FoodEaten, all.Sum(p => p.FoodEaten));
+        Assert.Equal(s.FoodContests, all.Sum(p => p.FoodContests));
+        Assert.Equal(s.HawkHawk + s.HawkDove + s.DoveDove, all.Sum(p => p.HawkHawk + p.HawkDove + p.DoveDove));
+    }
+
+    [Fact]
+    public void PatchIndexIsNearestPatchWithinRadius()
+    {
+        var world = new World(new SimConfig { Seed = 5 });
+        var patch = world.FoodPatches[2];
+        Assert.Equal(2, world.PatchIndexOf(patch));
+        Assert.Equal(-1, new World(new SimConfig { Food = { PatchCount = 0 } }).PatchIndexOf(patch));
+    }
+}
+
+public class ConfigOverrideTests
+{
+    [Fact]
+    public void OverridesSetNestedValuesAndEnums()
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse("""{ "food": { "spawnRate": 1.5 } }""")!.AsObject();
+        ConfigOverrides.Apply(root, "food.SPAWNRATE=2.5");
+        ConfigOverrides.Apply(root, "genes.hawkishnessInit=Binary");
+        ConfigOverrides.Apply(root, "seed=9");
+        var config = SimConfig.FromJson(root.ToJsonString());
+
+        Assert.Equal(2.5, config.Food.SpawnRate);
+        Assert.Equal(HawkishnessInit.Binary, config.Genes.HawkishnessInit);
+        Assert.Equal(9, config.Seed);
+        Assert.Equal(8, config.Food.PatchCount); // untouched values keep their defaults
+    }
+
+    [Fact]
+    public void OverrideWithTypoFailsLoudly()
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse("{}")!.AsObject();
+        ConfigOverrides.Apply(root, "food.spawnRat=2");
+        Assert.ThrowsAny<Exception>(() => SimConfig.FromJson(root.ToJsonString()));
+    }
+}

@@ -22,6 +22,7 @@ public sealed class SimConfig
     public EatingConfig Eating { get; set; } = new();
     public ContestConfig Contest { get; set; } = new();
     public AggressionConfig Aggression { get; set; } = new();
+    public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
     public static readonly JsonSerializerOptions JsonOptions = new()
@@ -78,6 +79,9 @@ public sealed class SimConfig
         Check(Eating.ContestRange >= 0, "eating.contestRange must be >= 0");
         Check(Contest.FightCost >= 0, "contest.fightCost must be >= 0");
         Check(Logging.Interval >= 1, "logging.interval must be >= 1");
+        Check(Logging.PatchRadius > 0, "logging.patchRadius must be > 0");
+        Check(Logging.SnapshotInterval >= 0, "logging.snapshotInterval must be >= 0 (0 = off)");
+        Check(Spatial.CellSize > 0, "spatial.cellSize must be > 0");
         Check(Genes.InitialHawkFraction is >= 0 and <= 1, "genes.initialHawkFraction must be in [0, 1]");
         Genes.SensingRadius.Validate("genes.sensingRadius", errors);
         Genes.Speed.Validate("genes.speed", errors);
@@ -219,10 +223,34 @@ public sealed class AggressionConfig
     public double Range { get; set; } = 10;
 }
 
+public enum SpatialIndexKind
+{
+    /// <summary>Spatial hash grid. Same results as brute force, faster with many organisms.</summary>
+    Grid,
+    /// <summary>Checks everything. Reference implementation.</summary>
+    BruteForce,
+}
+
+public sealed class SpatialConfig
+{
+    public SpatialIndexKind Index { get; set; } = SpatialIndexKind.Grid;
+    /// <summary>Target grid cell size. Rounded so cells tile the arena exactly. Affects speed only, never results.</summary>
+    public double CellSize { get; set; } = 75;
+}
+
 public sealed class LoggingConfig
 {
-    /// <summary>Ticks between time-series rows.</summary>
+    /// <summary>Ticks between time-series and patch rows.</summary>
     public int Interval { get; set; } = 10;
     /// <summary>Write one row per contest (raw material for the empirical payoff matrix).</summary>
     public bool ContestLog { get; set; } = false;
+    /// <summary>Write per-patch rows (patches.csv) every interval.</summary>
+    public bool PatchLog { get; set; } = true;
+    /// <summary>
+    /// Organisms, food and events within this distance of a patch centre are attributed to the nearest patch;
+    /// anything farther from every patch counts as "outside" (patch -1). Analysis only; does not affect the sim.
+    /// </summary>
+    public double PatchRadius { get; set; } = 100;
+    /// <summary>Ticks between full per-organism snapshots (organisms.csv). 0 = off.</summary>
+    public int SnapshotInterval { get; set; } = 500;
 }

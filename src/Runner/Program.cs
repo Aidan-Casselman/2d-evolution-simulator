@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
@@ -11,12 +12,15 @@ namespace EvolutionSim.Runner;
 /// Headless batch runner: reads a config, runs the sim, writes CSVs. No Godot involved.
 ///
 /// Usage:
-///   dotnet run --project src/Runner -- &lt;config.json&gt; [--seed N] [--ticks N] [--out DIR] [--contest-log] [--quiet]
+///   dotnet run --project src/Runner -- &lt;config.json&gt; [--seed N] [--ticks N] [--out DIR]
+///       [--set section.key=value ...] [--contest-log] [--quiet]
 /// </summary>
 public static class Program
 {
     public static int Main(string[] args)
     {
+        Console.OutputEncoding = Encoding.UTF8;
+
         if (args.Length == 0 || args[0] is "-h" or "--help")
         {
             PrintUsage();
@@ -24,38 +28,42 @@ public static class Program
         }
 
         string configPath = args[0];
-        int? seed = null;
-        int? ticks = null;
+        var overrides = new List<string>();
         string? outDir = null;
-        bool contestLog = false;
         bool quiet = false;
 
-        for (int i = 1; i < args.Length; i++)
+        try
         {
-            switch (args[i])
+            for (int i = 1; i < args.Length; i++)
             {
-                case "--seed": seed = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
-                case "--ticks": ticks = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
-                case "--out": outDir = args[++i]; break;
-                case "--contest-log": contestLog = true; break;
-                case "--quiet": quiet = true; break;
-                default:
-                    Console.Error.WriteLine($"Unknown argument: {args[i]}");
-                    PrintUsage();
-                    return 1;
+                switch (args[i])
+                {
+                    // --seed / --ticks / --contest-log are shorthands for the matching --set.
+                    case "--seed": overrides.Add("seed=" + NextArg(args, ref i)); break;
+                    case "--ticks": overrides.Add("ticks=" + NextArg(args, ref i)); break;
+                    case "--contest-log": overrides.Add("logging.contestLog=true"); break;
+                    case "--set": overrides.Add(NextArg(args, ref i)); break;
+                    case "--out": outDir = NextArg(args, ref i); break;
+                    case "--quiet": quiet = true; break;
+                    default: throw new ArgumentException($"Unknown argument: {args[i]}");
+                }
             }
+        }
+        catch (ArgumentException e)
+        {
+            Console.Error.WriteLine(e.Message);
+            PrintUsage();
+            return 1;
         }
 
         SimConfig config;
         try
         {
-            config = SimConfig.LoadFromFile(configPath);
-            if (seed.HasValue) config.Seed = seed.Value;
-            if (ticks.HasValue) config.Ticks = ticks.Value;
-            if (contestLog) config.Logging.ContestLog = true;
+            config = ConfigOverrides.LoadWithOverrides(configPath, overrides);
             config.Validate();
         }
-        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or InvalidDataException)
+        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException
+                                      or InvalidDataException or ArgumentException)
         {
             Console.Error.WriteLine($"Failed to load config '{configPath}': {e.Message}");
             return 1;
@@ -71,20 +79,30 @@ public static class Program
 
         var stopwatch = Stopwatch.StartNew();
         var world = new World(config);
-        int interval = config.Logging.Interval;
+        var log = config.Logging;
 
         using (var timeSeries = new TimeSeriesLogger(Path.Combine(outDir, "timeseries.csv")))
-        using (var contests = config.Logging.ContestLog ? new ContestLogger(Path.Combine(outDir, "contests.csv")) : null)
+        using (var patches = log.PatchLog ? new PatchLogger(Path.Combine(outDir, "patches.csv")) : null)
+        using (var snapshots = log.SnapshotInterval > 0 ? new SnapshotLogger(Path.Combine(outDir, "organisms.csv")) : null)
+        using (var contests = log.ContestLog ? new ContestLogger(Path.Combine(outDir, "contests.csv")) : null)
         {
             timeSeries.Write(world);
+            patches?.Write(world);
+            snapshots?.Write(world);
+
             while (world.Tick < config.Ticks && !world.IsExtinct)
             {
                 world.Step();
-                contests?.Write(world.ContestsThisTick);
+                contests?.Write(world);
 
                 bool last = world.Tick == config.Ticks || world.IsExtinct;
-                if (world.Tick % interval == 0 || last)
+                if (world.Tick % log.Interval == 0 || last)
+                {
                     timeSeries.Write(world);
+                    patches?.Write(world);
+                }
+                if (snapshots != null && (world.Tick % log.SnapshotInterval == 0 || last))
+                    snapshots.Write(world);
 
                 if (!quiet && (world.Tick % 500 == 0 || last))
                     PrintProgress(world);
@@ -96,12 +114,16 @@ public static class Program
         var summary = PopulationSummary.Compute(world);
         var result = new
         {
+            config = configName,
+            overrides,
             seed = config.Seed,
             ticksRun = world.Tick,
             ticksRequested = config.Ticks,
             extinct = world.IsExtinct,
             finalPopulation = world.Population,
-            finalMeanHawkishness = double.IsNaN(summary.Hawkishness.Mean) ? (double?)null : summary.Hawkishness.Mean,
+            finalMeanHawkishness = NullIfNaN(summary.Hawkishness.Mean),
+            finalMeanSpeed = NullIfNaN(summary.Speed.Mean),
+            finalMeanSensing = NullIfNaN(summary.Sensing.Mean),
             essPrediction = config.Contest.FightCost > 0 ? Math.Min(1.0, config.Food.Value / config.Contest.FightCost) : 1.0,
             births = stats.Births,
             starvationDeaths = stats.StarvationDeaths,
@@ -112,6 +134,7 @@ public static class Program
             hawkDove = stats.HawkDove,
             doveDove = stats.DoveDove,
             attacks = stats.Attacks,
+            spatialIndex = config.Spatial.Index.ToString(),
             elapsedSeconds = stopwatch.Elapsed.TotalSeconds,
         };
         File.WriteAllText(Path.Combine(outDir, "summary.json"),
@@ -127,6 +150,15 @@ public static class Program
         return 0;
     }
 
+    private static string NextArg(string[] args, ref int i)
+    {
+        if (i + 1 >= args.Length)
+            throw new ArgumentException($"{args[i]} needs a value.");
+        return args[++i];
+    }
+
+    private static double? NullIfNaN(double v) => double.IsNaN(v) ? null : v;
+
     private static void PrintProgress(World world)
     {
         var p = PopulationSummary.Compute(world);
@@ -138,7 +170,9 @@ public static class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("Usage: EvolutionSim.Runner <config.json> [--seed N] [--ticks N] [--out DIR] [--contest-log] [--quiet]");
+        Console.WriteLine("Usage: EvolutionSim.Runner <config.json> [--seed N] [--ticks N] [--out DIR]");
+        Console.WriteLine("                           [--set section.key=value ...] [--contest-log] [--quiet]");
+        Console.WriteLine("Example: --set food.spawnRate=2 --set genes.hawkishnessInit=Binary");
         Console.WriteLine("Default output folder: results/<config name>/seed_<seed>/");
     }
 }

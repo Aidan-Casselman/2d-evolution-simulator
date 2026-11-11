@@ -25,6 +25,7 @@ internal static class FoodContests
 
             food.Consumed = true;
             world.Stats.FoodEaten++;
+            world.PatchCountersAt(food.Position).FoodEaten++;
             eater.LastFoodActionTick = tick;
 
             Organism? rival = null;
@@ -52,6 +53,7 @@ internal static class FoodContests
         double v = world.Config.Food.Value;
         double c = world.Config.Contest.FightCost;
         var stats = world.Stats;
+        var patch = world.PatchCountersAt(food.Position);
 
         bool aHawk = Behaviour.DecideEscalate(world, a);
         bool bHawk = Behaviour.DecideEscalate(world, b);
@@ -63,6 +65,7 @@ internal static class FoodContests
             aPayoff = bPayoff = v / 2;
             winnerId = -1; // shared
             stats.DoveDove++;
+            patch.DoveDove++;
         }
         else if (aHawk && !bHawk)
         {
@@ -70,6 +73,7 @@ internal static class FoodContests
             bPayoff = 0;
             winnerId = a.Id;
             stats.HawkDove++;
+            patch.HawkDove++;
         }
         else if (!aHawk && bHawk)
         {
@@ -77,6 +81,7 @@ internal static class FoodContests
             bPayoff = v;
             winnerId = b.Id;
             stats.HawkDove++;
+            patch.HawkDove++;
         }
         else
         {
@@ -85,8 +90,10 @@ internal static class FoodContests
             bPayoff = aWins ? -c : v;
             winnerId = aWins ? a.Id : b.Id;
             stats.HawkHawk++;
+            patch.HawkHawk++;
         }
         stats.FoodContests++;
+        patch.FoodContests++;
 
         a.Energy += aPayoff;
         b.Energy += bPayoff;
