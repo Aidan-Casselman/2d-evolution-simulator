@@ -86,6 +86,10 @@ public sealed class SimConfig
         Genes.Speed.Validate("genes.speed", errors);
         Genes.Hawkishness.Validate("genes.hawkishness", errors);
         Genes.Aggression.Validate("genes.aggression", errors);
+        Genes.HoldWeights.Validate("genes.holdWeights", errors);
+        Check(Contest.Physical.DamagePerTick >= 0, "contest.physical.damagePerTick must be >= 0");
+        Check(Contest.Physical.EnergyStrength >= 0, "contest.physical.energyStrength must be >= 0");
+        Check(Contest.Physical.RetreatTicks >= 0, "contest.physical.retreatTicks must be >= 0");
         Check(Genes.Hawkishness.Min >= 0 && Genes.Hawkishness.Max <= 1, "genes.hawkishness range must lie in [0, 1]");
         Check(Genes.Aggression.Min >= 0 && Genes.Aggression.Max <= 1, "genes.aggression range must lie in [0, 1]");
         Check(Genes.SensingRadius.Min >= 0, "genes.sensingRadius.min must be >= 0");
@@ -175,6 +179,11 @@ public sealed class GenesConfig
     /// <summary>Only used with <see cref="HawkishnessInit.Binary"/>.</summary>
     public double InitialHawkFraction { get; set; } = 0.5;
     public GeneRange Aggression { get; set; } = new() { Min = 0, Max = 1, Initial = 0 };
+    /// <summary>
+    /// Range of every physical-contest decision weight (see HoldWeights). Founders get a uniform random bias
+    /// and all other weights at Initial. Physical contest mode only.
+    /// </summary>
+    public GeneRange HoldWeights { get; set; } = new() { Min = -4, Max = 4, Initial = 0 };
 }
 
 public sealed class EnergyConfig
@@ -224,12 +233,41 @@ public sealed class EatingConfig
         bodyRadius + foodRadius - 2 * foodRadius * EnvelopFraction;
 }
 
+public enum ContestMode
+{
+    /// <summary>
+    /// Textbook Hawk-Dove: each organism rolls its hawkishness gene, the payoff comes from Maynard Smith's
+    /// matrix (V/2, V/0, V or -C). Hard-codes the game; kept as the validation baseline.
+    /// </summary>
+    Matrix,
+    /// <summary>
+    /// Multi-tick fight with no payoff table: each tick each organism holds (both take damage) or leaves
+    /// (gets nothing). Whoever is left eats. The game structure has to be measured, not assumed.
+    /// </summary>
+    Physical,
+}
+
 public sealed class ContestConfig
 {
     /// <summary>If false, a second organism at the food never contests; the first one just eats.</summary>
     public bool Enabled { get; set; } = true;
-    /// <summary>C in the Hawk-Dove game: paid by the loser of a Hawk-Hawk fight.</summary>
+    public ContestMode Mode { get; set; } = ContestMode.Matrix;
+    /// <summary>C in the Hawk-Dove game: paid by the loser of a Hawk-Hawk fight. Matrix mode only.</summary>
     public double FightCost { get; set; } = 30;
+    public PhysicalContestConfig Physical { get; set; } = new();
+}
+
+public sealed class PhysicalContestConfig
+{
+    /// <summary>Energy each organism loses per tick while both hold, before the strength scaling below.</summary>
+    public double DamagePerTick { get; set; } = 2;
+    /// <summary>
+    /// Damage dealt = damagePerTick * (own energy / opponent energy)^energyStrength.
+    /// 0 = symmetric fights; 1 = a healthier organism hits proportionally harder.
+    /// </summary>
+    public double EnergyStrength { get; set; } = 1;
+    /// <summary>Ticks an organism that left a fight ignores food and moves away.</summary>
+    public int RetreatTicks { get; set; } = 5;
 }
 
 public sealed class AggressionConfig

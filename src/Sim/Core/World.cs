@@ -13,6 +13,7 @@ public sealed class World
     private readonly List<FoodPatch> _patches = new();
     private readonly List<Organism> _order = new();
     private readonly List<ContestRecord> _contests = new();
+    private readonly List<Fight> _fights = new();
     private readonly List<Food> _foodScratch = new();
     private readonly List<Organism> _organismScratch = new();
     private int _nextOrganismId = 1;
@@ -33,7 +34,7 @@ public sealed class World
 
         for (int i = 0; i < config.Organism.InitialPopulation; i++)
         {
-            var genome = Genome.CreateInitial(config.Genes, Rng);
+            var genome = Genome.CreateInitial(config, Rng);
             var position = new Vec2(Rng.Range(0, Space.Width), Rng.Range(0, Space.Height));
             AddOrganism(position, Rng.NextAngle(), config.Organism.StartEnergy, genome, parent: null);
         }
@@ -52,6 +53,9 @@ public sealed class World
     public IReadOnlyList<Organism> Organisms => _organisms;
     public IReadOnlyList<Food> Food => _food;
     public IReadOnlyList<FoodPatch> FoodPatches => _patches;
+    /// <summary>Physical contests in progress.</summary>
+    public IReadOnlyList<Fight> Fights => _fights;
+    internal List<Fight> FightList => _fights;
     /// <summary>Contests and attacks resolved during the most recent tick.</summary>
     public IReadOnlyList<ContestRecord> ContestsThisTick => _contests;
 
@@ -98,6 +102,7 @@ public sealed class World
         double bestDistSq = double.MaxValue;
         foreach (var food in _foodScratch)
         {
+            if (food.Fight != null) continue; // reserved for the two organisms fighting over it
             double d = Space.DistanceSquared(position, food.Position);
             if (d < bestDistSq || (d == bestDistSq && best != null && food.Id < best.Id))
             {

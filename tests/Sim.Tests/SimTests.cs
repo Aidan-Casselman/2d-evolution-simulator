@@ -1,5 +1,6 @@
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
+using EvolutionSim.Sim.Rules;
 using EvolutionSim.Sim.Spatial;
 
 namespace EvolutionSim.Sim.Tests;
@@ -252,5 +253,120 @@ public class PatchDepletionTests
         var supplies = world.FoodPatches.Select(p => p.Remaining).ToList();
         Assert.All(supplies, r => Assert.InRange(r, 1, config.Food.Depletion.Capacity));
         Assert.True(supplies.Distinct().Count() > 10);
+    }
+}
+
+public class PhysicalContestTests
+{
+    // Sigmoid(+50) is 1 and Sigmoid(-50) is ~0, so these weights make the hold/leave choice certain.
+    private static readonly HoldWeights AlwaysHold = new(50, 0, 0, 0, 0);
+    private static readonly HoldWeights AlwaysLeave = new(-50, 0, 0, 0, 0);
+
+    private static SimConfig Config()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Contest.Mode = ContestMode.Physical;
+        c.Contest.Physical.EnergyStrength = 0; // symmetric damage keeps the arithmetic easy
+        c.Contest.Physical.DamagePerTick = 5;
+        return c;
+    }
+
+    /// <summary>Owner sits on the food; intruder is 4 units away (outside eat distance, inside contest range).</summary>
+    private static (World World, Food Food, Organism Owner, Organism Intruder) Setup(
+        HoldWeights owner, HoldWeights intruder, double ownerEnergy = 50, double intruderEnergy = 50)
+    {
+        var world = new World(Config());
+        var food = world.AddFood(new Vec2(500, 500));
+        var o = world.AddOrganism(new Vec2(500, 500), 0, ownerEnergy, new Genome(60, 0.5, 0, 0, owner), parent: null);
+        var i = world.AddOrganism(new Vec2(504, 500), Math.PI, intruderEnergy, new Genome(60, 0.5, 0, 0, intruder), parent: null);
+        world.Step(); // tick 1: owner reaches the food, intruder is there too -> fight starts, nobody eats yet
+        return (world, food, o, i);
+    }
+
+    [Fact]
+    public void ArrivingTogetherStartsAFightAndReservesTheFood()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysHold, AlwaysHold);
+        Assert.Single(world.Fights);
+        Assert.Same(owner, world.Fights[0].Owner);
+        Assert.Same(intruder, world.Fights[0].Intruder);
+        Assert.Contains(food, world.Food);
+        Assert.Null(world.NearestFood(food.Position, 50)); // nobody else can target it
+    }
+
+    [Fact]
+    public void WhoeverHoldsWhenTheOtherLeavesEats()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysLeave, AlwaysHold);
+        double before = intruder.Energy;
+        world.Step();
+
+        Assert.Empty(world.Fights);
+        Assert.DoesNotContain(food, world.Food);
+        Assert.Equal(1, world.Stats.IntruderWins);
+        Assert.True(owner.IsRetreating(world.Tick));
+        Assert.True(intruder.Energy > before + 15); // +20 food, minus one tick of metabolism
+    }
+
+    [Fact]
+    public void BothLeavingLeavesTheFoodUneaten()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysLeave, AlwaysLeave);
+        world.Step();
+
+        Assert.Empty(world.Fights);
+        Assert.Contains(food, world.Food);
+        Assert.Null(food.Fight);
+        Assert.Equal(1, world.Stats.NoWinner);
+        Assert.True(owner.IsRetreating(world.Tick) && intruder.IsRetreating(world.Tick));
+    }
+
+    [Fact]
+    public void BothHoldingFightUntilTheWeakerDies()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysHold, AlwaysHold, ownerEnergy: 50, intruderEnergy: 12);
+        for (int i = 0; i < 10 && world.Fights.Count > 0; i++) world.Step();
+
+        Assert.False(intruder.Alive);
+        Assert.True(owner.Alive);
+        Assert.DoesNotContain(food, world.Food);
+        Assert.Equal(1, world.Stats.OwnerWins);
+        Assert.True(world.Stats.FightExchanges >= 2);
+    }
+
+    [Fact]
+    public void MatrixModeNeverStartsFights()
+    {
+        var config = new SimConfig { Seed = 5 };
+        var world = new World(config);
+        for (int i = 0; i < 300; i++) world.Step();
+        Assert.True(world.Stats.FoodContests > 0);
+        Assert.Empty(world.Fights);
+        Assert.Equal(0, world.Stats.FightExchanges);
+    }
+
+    [Fact]
+    public void PhysicalModeIsDeterministic()
+    {
+        static (int, long, long, long) Run()
+        {
+            var config = new SimConfig { Seed = 9 };
+            config.Contest.Mode = ContestMode.Physical;
+            var world = new World(config);
+            for (int i = 0; i < 400; i++) world.Step();
+            return (world.Population, world.Stats.OwnerWins, world.Stats.IntruderWins, world.Stats.FightExchanges);
+        }
+        Assert.Equal(Run(), Run());
+    }
+
+    [Fact]
+    public void StrongerOrganismHitsHarderWhenEnergyStrengthIsOn()
+    {
+        var cfg = new PhysicalContestConfig { DamagePerTick = 2, EnergyStrength = 1 };
+        Assert.Equal(4, PhysicalContests.Damage(cfg, 80, 40), 6);
+        Assert.Equal(1, PhysicalContests.Damage(cfg, 40, 80), 6);
     }
 }

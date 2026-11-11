@@ -113,6 +113,12 @@ public static class Program
             doveDove = stats.DoveDove,
             attacks = stats.Attacks,
             patchesExhausted = stats.PatchesExhausted,
+            contestMode = config.Contest.Mode.ToString(),
+            finalMeanFightTendency = double.IsNaN(summary.FightTendency.Mean) ? (double?)null : summary.FightTendency.Mean,
+            ownerWins = stats.OwnerWins,
+            intruderWins = stats.IntruderWins,
+            noWinner = stats.NoWinner,
+            fightExchanges = stats.FightExchanges,
             elapsedSeconds = stopwatch.Elapsed.TotalSeconds,
         };
         File.WriteAllText(Path.Combine(outDir, "summary.json"),
@@ -122,8 +128,11 @@ public static class Program
         {
             Console.WriteLine();
             Console.WriteLine($"Done in {stopwatch.Elapsed.TotalSeconds:F2}s. {(world.IsExtinct ? "EXTINCT. " : "")}Output: {Path.GetFullPath(outDir)}");
-            Console.WriteLine($"Births {stats.Births}, starved {stats.StarvationDeaths}, killed {stats.KilledDeaths}, " +
-                              $"contests {stats.FoodContests} (HH {stats.HawkHawk} / HD {stats.HawkDove} / DD {stats.DoveDove})" +
+            string contests = config.Contest.Mode == ContestMode.Physical
+                ? $"fights {stats.FoodContests} (owner won {stats.OwnerWins} / intruder won {stats.IntruderWins} / nobody {stats.NoWinner}, " +
+                  $"{stats.FightExchanges} exchanges)"
+                : $"contests {stats.FoodContests} (HH {stats.HawkHawk} / HD {stats.HawkDove} / DD {stats.DoveDove})";
+            Console.WriteLine($"Births {stats.Births}, starved {stats.StarvationDeaths}, killed {stats.KilledDeaths}, " + contests +
                               (config.Food.Depletion.Enabled ? $", patches exhausted {stats.PatchesExhausted}" : ""));
         }
         return 0;
@@ -132,6 +141,15 @@ public static class Program
     private static void PrintProgress(World world)
     {
         var p = PopulationSummary.Compute(world);
+        if (world.Config.Contest.Mode == ContestMode.Physical)
+        {
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "tick {0,6}  pop {1,4}  food {2,3}  hold {3:F3}±{4:F3}  w[own {5} opp {6} owner {7} time {8}]  speed {9:F2}  sense {10:F1}  gen {11}",
+                world.Tick, p.Population, p.FoodCount, p.FightTendency.Mean, p.FightTendency.StdDev,
+                TextFormat.Signed(p.HoldOwnEnergy.Mean), TextFormat.Signed(p.HoldOpponentEnergy.Mean), TextFormat.Signed(p.HoldOwner.Mean), TextFormat.Signed(p.HoldDuration.Mean),
+                p.Speed.Mean, p.Sensing.Mean, p.MaxGeneration));
+            return;
+        }
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "tick {0,6}  pop {1,4}  food {2,3}  hawk {3:F3}±{4:F3}  speed {5:F2}  sense {6:F1}  gen {7}",
             world.Tick, p.Population, p.FoodCount,

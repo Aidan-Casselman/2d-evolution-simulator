@@ -4,7 +4,10 @@ using Godot;
 
 namespace EvolutionSim.Viewer;
 
-/// <summary>Small rolling plot of population (green) and mean hawkishness (orange) with the V/C line.</summary>
+/// <summary>
+/// Small rolling plot of population (green) and mean fight tendency (orange): hawkishness with the V/C line
+/// in matrix mode, P(hold) with no prediction line in physical mode.
+/// </summary>
 public partial class HudGraph : Control
 {
     private const int MaxSamples = 500;
@@ -17,10 +20,13 @@ public partial class HudGraph : Control
     private readonly List<float> _population = new();
     private readonly List<float> _hawkishness = new();
     private double _ess = 0.667;
+    private string _label = "hawk";
 
-    public void Configure(double essPrediction)
+    /// <param name="essPrediction">Theory line to draw, or NaN for none.</param>
+    public void Configure(double essPrediction, string label)
     {
         _ess = essPrediction;
+        _label = label;
         _population.Clear();
         _hawkishness.Clear();
         QueueRedraw();
@@ -45,8 +51,11 @@ public partial class HudGraph : Control
         const float pad = 6;
         var plot = new Rect2(pad, pad + 14, Size.X - 2 * pad, Size.Y - 2 * pad - 14);
 
-        float essY = plot.End.Y - (float)_ess * plot.Size.Y;
-        DrawLine(new Vector2(plot.Position.X, essY), new Vector2(plot.End.X, essY), EssColor, 1f);
+        if (!double.IsNaN(_ess))
+        {
+            float essY = plot.End.Y - (float)_ess * plot.Size.Y;
+            DrawLine(new Vector2(plot.Position.X, essY), new Vector2(plot.End.X, essY), EssColor, 1f);
+        }
 
         float maxPop = 10;
         foreach (float p in _population) maxPop = Math.Max(maxPop, p);
@@ -58,7 +67,8 @@ public partial class HudGraph : Control
         string popNow = _population.Count > 0 ? _population[^1].ToString("0") : "-";
         string hawkNow = _hawkishness.Count > 0 ? _hawkishness[^1].ToString("0.000") : "-";
         DrawString(font, new Vector2(pad, pad + 10), $"pop {popNow} (max {maxPop:0})", HorizontalAlignment.Left, -1, 12, PopulationColor);
-        DrawString(font, new Vector2(Size.X / 2, pad + 10), $"hawk {hawkNow} (V/C {_ess:0.000})", HorizontalAlignment.Left, -1, 12, HawkColor);
+        string theory = double.IsNaN(_ess) ? "" : $" (V/C {_ess:0.000})";
+        DrawString(font, new Vector2(Size.X / 2, pad + 10), $"{_label} {hawkNow}{theory}", HorizontalAlignment.Left, -1, 12, HawkColor);
     }
 
     private void DrawSeries(List<float> values, Rect2 plot, float max, Color color)

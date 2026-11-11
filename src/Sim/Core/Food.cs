@@ -13,4 +13,7 @@ public sealed class Food
 
     /// <summary>Set when eaten; consumed food is removed at the end of the tick.</summary>
     public bool Consumed { get; internal set; }
+
+    /// <summary>Set while two organisms fight over this food; nobody else can target or eat it.</summary>
+    public Fight? Fight { get; internal set; }
 }

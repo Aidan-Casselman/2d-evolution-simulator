@@ -45,6 +45,17 @@ public sealed class Organism
 
     public bool IsDigesting(int tick) => tick < DigestEndTick;
 
+    /// <summary>First tick at which an organism that left a physical fight may seek food again.</summary>
+    public int RetreatEndTick { get; internal set; }
+
+    public bool IsRetreating(int tick) => tick < RetreatEndTick;
+
+    /// <summary>Digesting or retreating: ignores food and wanders.</summary>
+    public bool IsForagingPaused(int tick) => IsDigesting(tick) || IsRetreating(tick);
+
+    /// <summary>The physical contest this organism is locked in, or null.</summary>
+    public Fight? Fight { get; internal set; }
+
     // One food interaction and one attack per organism per tick.
     internal int LastFoodActionTick = -1;
     internal int LastAttackTick = -1;

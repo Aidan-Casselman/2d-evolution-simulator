@@ -12,7 +12,8 @@ internal static class Reproduction
 
         foreach (var parent in order)
         {
-            if (!parent.Alive || parent.Energy < config.Threshold) continue;
+            // No splitting mid-fight: it would change the fight's energy accounting.
+            if (!parent.Alive || parent.Fight != null || parent.Energy < config.Threshold) continue;
             if (world.Population >= cap) return;
 
             double share = (parent.Energy - config.Cost) / 2;

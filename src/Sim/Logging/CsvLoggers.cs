@@ -19,7 +19,10 @@ public sealed class TimeSeriesLogger : IDisposable
         "tick,population,food,"
         + "mean_sensing,sd_sensing,mean_speed,sd_speed,mean_hawkishness,sd_hawkishness,mean_aggression,sd_aggression,"
         + "mean_energy,max_generation,"
-        + "births,starvation_deaths,killed_deaths,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,attacks";
+        + "births,starvation_deaths,killed_deaths,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,attacks,"
+        // Physical contest mode (appended so older column positions are unchanged).
+        + "mean_fight_tendency,sd_fight_tendency,mean_w_bias,sd_w_bias,mean_w_own_energy,mean_w_opp_energy,mean_w_owner,mean_w_duration,"
+        + "owner_wins,intruder_wins,no_winner,fight_exchanges,patches_exhausted";
 
     private readonly TextWriter _writer;
 
@@ -55,7 +58,16 @@ public sealed class TimeSeriesLogger : IDisposable
             s.HawkHawk.ToString(CultureInfo.InvariantCulture),
             s.HawkDove.ToString(CultureInfo.InvariantCulture),
             s.DoveDove.ToString(CultureInfo.InvariantCulture),
-            s.Attacks.ToString(CultureInfo.InvariantCulture)));
+            s.Attacks.ToString(CultureInfo.InvariantCulture),
+            Csv.F(p.FightTendency.Mean), Csv.F(p.FightTendency.StdDev),
+            Csv.F(p.HoldBias.Mean), Csv.F(p.HoldBias.StdDev),
+            Csv.F(p.HoldOwnEnergy.Mean), Csv.F(p.HoldOpponentEnergy.Mean),
+            Csv.F(p.HoldOwner.Mean), Csv.F(p.HoldDuration.Mean),
+            s.OwnerWins.ToString(CultureInfo.InvariantCulture),
+            s.IntruderWins.ToString(CultureInfo.InvariantCulture),
+            s.NoWinner.ToString(CultureInfo.InvariantCulture),
+            s.FightExchanges.ToString(CultureInfo.InvariantCulture),
+            s.PatchesExhausted.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -66,7 +78,9 @@ public sealed class ContestLogger : IDisposable
 {
     public const string Header =
         "tick,kind,food_id,x,y,a_id,b_id,a_hawkishness,b_hawkishness,a_strategy,b_strategy,"
-        + "winner_id,a_payoff,b_payoff,a_died,b_died";
+        + "winner_id,a_payoff,b_payoff,a_died,b_died,"
+        // Fights: a = owner, b = intruder; strategy = held/left at the end; payoff = energy change over the fight.
+        + "duration,a_start_energy,b_start_energy,a_fight_tendency,b_fight_tendency";
 
     private readonly TextWriter _writer;
 
@@ -84,11 +98,21 @@ public sealed class ContestLogger : IDisposable
     {
         foreach (var r in records)
         {
-            string aStrategy = r.Kind == ContestKind.Attack ? "attack" : r.AEscalated ? "H" : "D";
-            string bStrategy = r.Kind == ContestKind.Attack ? "defend" : r.BEscalated ? "H" : "D";
+            string aStrategy = r.Kind switch
+            {
+                ContestKind.Attack => "attack",
+                ContestKind.Fight => r.AEscalated ? "held" : "left",
+                _ => r.AEscalated ? "H" : "D",
+            };
+            string bStrategy = r.Kind switch
+            {
+                ContestKind.Attack => "defend",
+                ContestKind.Fight => r.BEscalated ? "held" : "left",
+                _ => r.BEscalated ? "H" : "D",
+            };
             _writer.WriteLine(string.Join(',',
                 r.Tick.ToString(CultureInfo.InvariantCulture),
-                r.Kind == ContestKind.Food ? "food" : "attack",
+                r.Kind switch { ContestKind.Food => "food", ContestKind.Fight => "fight", _ => "attack" },
                 r.FoodId.ToString(CultureInfo.InvariantCulture),
                 Csv.F(r.Position.X), Csv.F(r.Position.Y),
                 r.AId.ToString(CultureInfo.InvariantCulture),
@@ -97,7 +121,10 @@ public sealed class ContestLogger : IDisposable
                 aStrategy, bStrategy,
                 r.WinnerId.ToString(CultureInfo.InvariantCulture),
                 Csv.F(r.APayoff), Csv.F(r.BPayoff),
-                Csv.B(r.ADied), Csv.B(r.BDied)));
+                Csv.B(r.ADied), Csv.B(r.BDied),
+                r.Duration.ToString(CultureInfo.InvariantCulture),
+                Csv.F(r.AStartEnergy), Csv.F(r.BStartEnergy),
+                Csv.F(r.AHold), Csv.F(r.BHold)));
         }
     }
 

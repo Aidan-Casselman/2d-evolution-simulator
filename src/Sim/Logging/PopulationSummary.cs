@@ -1,21 +1,25 @@
 using EvolutionSim.Sim.Core;
+using EvolutionSim.Sim.Strategies;
 
 namespace EvolutionSim.Sim.Logging;
 
 public readonly record struct GeneStats(double Mean, double StdDev)
 {
     public static GeneStats Compute(IReadOnlyList<Organism> organisms, Func<Genome, double> gene)
+        => Compute(organisms, o => gene(o.Genome));
+
+    public static GeneStats Compute(IReadOnlyList<Organism> organisms, Func<Organism, double> value)
     {
         if (organisms.Count == 0) return new GeneStats(double.NaN, double.NaN);
 
         double sum = 0;
-        foreach (var o in organisms) sum += gene(o.Genome);
+        foreach (var o in organisms) sum += value(o);
         double mean = sum / organisms.Count;
 
         double sumSq = 0;
         foreach (var o in organisms)
         {
-            double d = gene(o.Genome) - mean;
+            double d = value(o) - mean;
             sumSq += d * d;
         }
         return new GeneStats(mean, Math.Sqrt(sumSq / organisms.Count));
@@ -31,7 +35,14 @@ public sealed record PopulationSummary(
     GeneStats Hawkishness,
     GeneStats Aggression,
     double MeanEnergy,
-    int MaxGeneration)
+    int MaxGeneration,
+    /// <summary>Hawkishness in matrix mode; P(hold) at the start of an even fight in physical mode.</summary>
+    GeneStats FightTendency,
+    GeneStats HoldBias,
+    GeneStats HoldOwnEnergy,
+    GeneStats HoldOpponentEnergy,
+    GeneStats HoldOwner,
+    GeneStats HoldDuration)
 {
     public static PopulationSummary Compute(World world)
     {
@@ -52,6 +63,23 @@ public sealed record PopulationSummary(
             GeneStats.Compute(organisms, g => g.Hawkishness),
             GeneStats.Compute(organisms, g => g.Aggression),
             organisms.Count == 0 ? double.NaN : energy / organisms.Count,
-            maxGeneration);
+            maxGeneration,
+            GeneStats.Compute(organisms, g => Behaviour.FightTendency(world.Config, g)),
+            GeneStats.Compute(organisms, g => g.Hold.Bias),
+            GeneStats.Compute(organisms, g => g.Hold.OwnEnergy),
+            GeneStats.Compute(organisms, g => g.Hold.OpponentEnergy),
+            GeneStats.Compute(organisms, g => g.Hold.Owner),
+            GeneStats.Compute(organisms, g => g.Hold.Duration));
+    }
+}
+
+/// <summary>Formatting shared by the Runner console and the viewer HUD.</summary>
+public static class TextFormat
+{
+    /// <summary>Always-signed, two decimals, and never "-0.00" for values that round to zero.</summary>
+    public static string Signed(double value)
+    {
+        double rounded = Math.Round(value, 2) + 0.0; // + 0.0 turns -0 into +0
+        return rounded.ToString("+0.00;-0.00;+0.00", System.Globalization.CultureInfo.InvariantCulture);
     }
 }

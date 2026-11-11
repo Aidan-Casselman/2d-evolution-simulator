@@ -11,6 +11,14 @@ public sealed class WorldStats
     /// <summary>Patches that ran out of food (patch depletion only).</summary>
     public long PatchesExhausted { get; internal set; }
 
+    // Physical contests (FoodContests counts every contest started, in either mode).
+    public long OwnerWins { get; internal set; }
+    public long IntruderWins { get; internal set; }
+    /// <summary>Both left the same tick, or both died: nobody ate.</summary>
+    public long NoWinner { get; internal set; }
+    /// <summary>Total ticks in which both fighters held and took damage.</summary>
+    public long FightExchanges { get; internal set; }
+
     public long FoodContests { get; internal set; }
     public long HawkHawk { get; internal set; }
     public long HawkDove { get; internal set; }
