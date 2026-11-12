@@ -112,6 +112,12 @@ public static class Program
             hawkDove = stats.HawkDove,
             doveDove = stats.DoveDove,
             attacks = stats.Attacks,
+            aggressionEnabled = config.Aggression.Enabled,
+            finalMeanAggression = double.IsNaN(summary.Aggression.Mean) ? (double?)null : summary.Aggression.Mean,
+            predationKills = stats.PredationKills,
+            defenderKills = stats.DefenderKills,
+            escapes = stats.Escapes,
+            attacksAbandoned = stats.AttacksAbandoned,
             patchesExhausted = stats.PatchesExhausted,
             contestMode = config.Contest.Mode.ToString(),
             finalMeanFightTendency = double.IsNaN(summary.FightTendency.Mean) ? (double?)null : summary.FightTendency.Mean,
@@ -132,6 +138,9 @@ public static class Program
                 ? $"fights {stats.FoodContests} (owner won {stats.OwnerWins} / intruder won {stats.IntruderWins} / nobody {stats.NoWinner}, " +
                   $"{stats.FightExchanges} exchanges)"
                 : $"contests {stats.FoodContests} (HH {stats.HawkHawk} / HD {stats.HawkDove} / DD {stats.DoveDove})";
+            if (config.Aggression.Enabled)
+                contests += $", attacks {stats.Attacks} (prey eaten {stats.PredationKills} / attacker eaten {stats.DefenderKills} / " +
+                            $"escaped {stats.Escapes} / abandoned {stats.AttacksAbandoned})";
             Console.WriteLine($"Births {stats.Births}, starved {stats.StarvationDeaths}, killed {stats.KilledDeaths}, " + contests +
                               (config.Food.Depletion.Enabled ? $", patches exhausted {stats.PatchesExhausted}" : ""));
         }
@@ -141,19 +150,29 @@ public static class Program
     private static void PrintProgress(World world)
     {
         var p = PopulationSummary.Compute(world);
+        var ic = CultureInfo.InvariantCulture;
+        string line = string.Format(ic, "tick {0,6}  pop {1,4}  food {2,3}", world.Tick, p.Population, p.FoodCount);
+
         if (world.Config.Contest.Mode == ContestMode.Physical)
         {
-            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
-                "tick {0,6}  pop {1,4}  food {2,3}  hold {3:F3}±{4:F3}  w[own {5} opp {6} owner {7} time {8}]  speed {9:F2}  sense {10:F1}  gen {11}",
-                world.Tick, p.Population, p.FoodCount, p.FightTendency.Mean, p.FightTendency.StdDev,
-                TextFormat.Signed(p.HoldOwnEnergy.Mean), TextFormat.Signed(p.HoldOpponentEnergy.Mean), TextFormat.Signed(p.HoldOwner.Mean), TextFormat.Signed(p.HoldDuration.Mean),
-                p.Speed.Mean, p.Sensing.Mean, p.MaxGeneration));
-            return;
+            line += string.Format(ic, "  hold {0:F3}±{1:F3}  w[own {2} opp {3} owner {4} time {5}]",
+                p.FightTendency.Mean, p.FightTendency.StdDev,
+                TextFormat.Signed(p.HoldOwnEnergy.Mean), TextFormat.Signed(p.HoldOpponentEnergy.Mean),
+                TextFormat.Signed(p.HoldOwner.Mean), TextFormat.Signed(p.HoldDuration.Mean));
         }
-        Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
-            "tick {0,6}  pop {1,4}  food {2,3}  hawk {3:F3}±{4:F3}  speed {5:F2}  sense {6:F1}  gen {7}",
-            world.Tick, p.Population, p.FoodCount,
-            p.Hawkishness.Mean, p.Hawkishness.StdDev, p.Speed.Mean, p.Sensing.Mean, p.MaxGeneration));
+        else
+        {
+            line += string.Format(ic, "  hawk {0:F3}±{1:F3}", p.Hawkishness.Mean, p.Hawkishness.StdDev);
+        }
+
+        if (world.Config.Aggression.Enabled)
+        {
+            line += string.Format(ic, "  aggr {0:F3}±{1:F3}  hunting {2}  fightback {3:F3}",
+                p.Aggression.Mean, p.Aggression.StdDev, p.Hunters, p.CombatTendency.Mean);
+        }
+
+        line += string.Format(ic, "  speed {0:F2}  sense {1:F1}  gen {2}", p.Speed.Mean, p.Sensing.Mean, p.MaxGeneration);
+        Console.WriteLine(line);
     }
 
     private static void PrintUsage()

@@ -23,5 +23,14 @@ public sealed class WorldStats
     public long HawkHawk { get; internal set; }
     public long HawkDove { get; internal set; }
     public long DoveDove { get; internal set; }
+    /// <summary>Attacks started (aggression toggle).</summary>
     public long Attacks { get; internal set; }
+    /// <summary>Attacks that ended with the attacker killing and eating the defender.</summary>
+    public long PredationKills { get; internal set; }
+    /// <summary>Attacks that ended with the defender killing and eating the attacker.</summary>
+    public long DefenderKills { get; internal set; }
+    /// <summary>Attacks the defender fled from alive.</summary>
+    public long Escapes { get; internal set; }
+    /// <summary>Attacks the attacker gave up on.</summary>
+    public long AttacksAbandoned { get; internal set; }
 }

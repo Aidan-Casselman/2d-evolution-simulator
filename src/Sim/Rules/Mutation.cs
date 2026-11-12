@@ -20,7 +20,10 @@ internal static class Mutation
             // Matrix mode skips these draws so its RNG sequence (and results) are unchanged.
             world.Config.Contest.Mode == ContestMode.Physical
                 ? MutateHold(parent.Hold, genes.HoldWeights, sigmaFraction, rng)
-                : parent.Hold);
+                : parent.Hold,
+            world.Config.Aggression.Enabled
+                ? MutateHold(parent.Combat, genes.CombatWeights, sigmaFraction, rng)
+                : parent.Combat);
     }
 
     private static HoldWeights MutateHold(HoldWeights w, GeneRange range, double sigmaFraction, SimRandom rng) => new(

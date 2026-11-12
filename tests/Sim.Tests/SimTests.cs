@@ -2,6 +2,7 @@ using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
 using EvolutionSim.Sim.Rules;
 using EvolutionSim.Sim.Spatial;
+using EvolutionSim.Sim.Strategies;
 
 namespace EvolutionSim.Sim.Tests;
 
@@ -368,5 +369,151 @@ public class PhysicalContestTests
         var cfg = new PhysicalContestConfig { DamagePerTick = 2, EnergyStrength = 1 };
         Assert.Equal(4, PhysicalContests.Damage(cfg, 80, 40), 6);
         Assert.Equal(1, PhysicalContests.Damage(cfg, 40, 80), 6);
+    }
+}
+
+public class PredationTests
+{
+    private static readonly HoldWeights AlwaysFight = new(50, 0, 0, 0, 0);
+    private static readonly HoldWeights NeverFight = new(-50, 0, 0, 0, 0);
+
+    private static SimConfig Config()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Aggression.Enabled = true;
+        c.Aggression.EnergyStrength = 0; // symmetric damage keeps the arithmetic easy
+        c.Aggression.DamagePerTick = 5;
+        c.Eating.DigestTicks = 10;
+        return c;
+    }
+
+    private static Genome Hunter(HoldWeights combat, double speed = 2) => new(60, speed, 0.5, 1.0, default, combat);
+    private static Genome Grazer(HoldWeights combat, double speed = 2) => new(60, speed, 0.5, 0.0, default, combat);
+
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(0.2, false)]
+    [InlineData(0.6, false)]
+    [InlineData(0.7, true)]
+    [InlineData(1.0, true)]
+    public void AggressionSetsThePreferenceBetweenPreyAndFood(double aggression, bool hunts)
+    {
+        // Prey 20 away, food 10 away: hunt only if 20 * (1 - a) < 10 * a, i.e. a > 2/3.
+        var world = new World(Config());
+        var food = world.AddFood(new Vec2(510, 500));
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0.5, aggression), null);
+        var prey = world.AddOrganism(new Vec2(500, 520), 0, 50, Grazer(default), null);
+
+        Assert.Equal(hunts ? prey : null, Behaviour.ChoosePrey(world, hunter, food));
+    }
+
+    [Fact]
+    public void DirectKinAreSpared()
+    {
+        var world = new World(Config());
+        var parent = world.AddOrganism(new Vec2(500, 500), 0, 50, Hunter(AlwaysFight), null);
+        var child = world.AddOrganism(new Vec2(505, 500), 0, 50, Hunter(AlwaysFight), parent);
+        Assert.Null(Behaviour.ChoosePrey(world, parent, null));
+        Assert.Null(Behaviour.ChoosePrey(world, child, null));
+
+        world.Config.Aggression.SpareDirectKin = false;
+        Assert.Same(child, Behaviour.ChoosePrey(world, parent, null));
+    }
+
+    [Fact]
+    public void HunterKillsAndEatsPreyThatFightsBackAndLoses()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 12, Grazer(AlwaysFight), null);
+
+        for (int i = 0; i < 10 && prey.Alive; i++) world.Step();
+
+        Assert.False(prey.Alive);
+        Assert.True(hunter.Alive);
+        Assert.Equal(1, world.Stats.PredationKills);
+        Assert.True(hunter.IsDigesting(world.Tick));
+        // Took ~3 hits of 5 and ate 2 x 20: clearly ahead of where it started despite the damage.
+        Assert.True(hunter.Energy > 60 + 2 * 20 - 3 * 5 - 2);
+    }
+
+    [Fact]
+    public void DefenderCanKillAndEatTheAttacker()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 12, Hunter(AlwaysFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+
+        for (int i = 0; i < 10 && hunter.Alive; i++) world.Step();
+
+        Assert.False(hunter.Alive);
+        Assert.Equal(1, world.Stats.DefenderKills);
+        Assert.True(prey.Energy > 60);
+    }
+
+    [Fact]
+    public void FleeingPreyTakesOneHitThenRunsAndFasterPreyGetsAway()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight, speed: 1), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(NeverFight, speed: 4), null);
+
+        world.Step(); // attack starts
+        Assert.NotNull(prey.Fight);
+        world.Step(); // prey flees, takes the parting hit
+        Assert.Null(prey.Fight);
+        Assert.True(prey.IsFleeing(world.Tick));
+        Assert.Equal(1, world.Stats.Escapes);
+        Assert.True(prey.Energy < 60 - 5 + 0.01 && prey.Energy > 60 - 5 - 1); // one hit plus metabolism
+
+        for (int i = 0; i < 10; i++) world.Step();
+        Assert.True(prey.Alive);
+        Assert.Equal(1, world.Stats.Attacks); // never caught again
+        Assert.True(world.Space.DistanceSquared(hunter.Position, prey.Position) > 20 * 20);
+    }
+
+    [Fact]
+    public void AttackerThatGivesUpDoesNoDamage()
+    {
+        var world = new World(Config());
+        world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(NeverFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+
+        world.Step();
+        world.Step();
+        Assert.Equal(1, world.Stats.AttacksAbandoned);
+        Assert.Equal(0, world.Stats.FightExchanges);
+        Assert.True(prey.Energy > 59);
+    }
+
+    [Fact]
+    public void DisabledAggressionNeverHunts()
+    {
+        var config = new SimConfig { Seed = 4 };
+        config.Genes.Aggression.Initial = 1.0; // everyone maximally aggressive, but the toggle is off
+        var world = new World(config);
+        for (int i = 0; i < 200; i++) world.Step();
+        Assert.Equal(0, world.Stats.Attacks);
+        Assert.All(world.Organisms, o => Assert.Equal(-1, o.TargetPreyId));
+    }
+
+    [Fact]
+    public void PredationIsDeterministic()
+    {
+        static (int, long, long, long) Run()
+        {
+            var config = new SimConfig { Seed = 11 };
+            config.Aggression.Enabled = true;
+            config.Genes.Aggression.Initial = 0.6;
+            var world = new World(config);
+            for (int i = 0; i < 300; i++) world.Step();
+            return (world.Population, world.Stats.Attacks, world.Stats.PredationKills, world.Stats.Escapes);
+        }
+        var first = Run();
+        Assert.True(first.Item2 > 0); // attacks actually happened
+        Assert.Equal(first, Run());
     }
 }

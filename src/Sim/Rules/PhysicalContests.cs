@@ -19,7 +19,7 @@ internal static class PhysicalContests
 {
     public static void Start(World world, Organism owner, Organism intruder, Food food)
     {
-        var fight = new Fight(owner, intruder, food, world.Tick);
+        var fight = new Fight(FightKind.Food, owner, intruder, food, world.Tick);
         owner.Fight = fight;
         intruder.Fight = fight;
         food.Fight = fight;
@@ -34,7 +34,7 @@ internal static class PhysicalContests
     {
         var fights = world.FightList;
         foreach (var fight in fights)
-            Round(world, fight);
+            if (fight.Kind == FightKind.Food) Round(world, fight);
         fights.RemoveAll(f => f.Ended);
     }
 
@@ -76,18 +76,22 @@ internal static class PhysicalContests
     }
 
     /// <summary>Damage dealt by an organism with energy <paramref name="attacker"/> to one with <paramref name="defender"/>.</summary>
-    internal static double Damage(PhysicalContestConfig cfg, double attacker, double defender)
+    internal static double Damage(PhysicalContestConfig cfg, double attacker, double defender) =>
+        Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker, defender);
+
+    /// <summary>Shared with attacks (Aggression), which have their own damage settings.</summary>
+    internal static double Damage(double damagePerTick, double energyStrength, double attacker, double defender)
     {
-        if (cfg.EnergyStrength == 0) return cfg.DamagePerTick;
+        if (energyStrength == 0) return damagePerTick;
         double ratio = Math.Clamp(attacker / Math.Max(defender, 1e-6), 0.1, 10);
-        return cfg.DamagePerTick * Math.Pow(ratio, cfg.EnergyStrength);
+        return damagePerTick * Math.Pow(ratio, energyStrength);
     }
 
     private static void Finish(World world, Fight fight, Organism? winner, bool aHeld, bool bHeld)
     {
         var a = fight.Owner;
         var b = fight.Intruder;
-        var food = fight.Food;
+        var food = fight.Food!; // food fights always have one
         int tick = world.Tick;
 
         fight.Ended = true;

@@ -175,7 +175,8 @@ Changed 2026-11-06: the first version kept total inflow fixed and split it acros
 | Sensing radius | 20-150 | 60 |
 | Speed (units/tick) | 0.5-4 | 2 |
 | Food-escalation probability (hawkishness) | 0-1 | random uniform |
-| Aggression probability (unprovoked attack) | 0-1 | 0, with a global toggle that is OFF for the MVP |
+| Aggression (preference for hunting organisms over food; predation toggle) | 0-1 | 0 |
+| Combat weights (predation only): bias, own energy, opponent energy, attacker, duration | each −4 to 4 | bias uniform random, others 0 |
 | Hold weights (physical contests only): bias, own energy, opponent energy, owner, duration | each −4 to 4 | bias uniform random, others 0 |
 
 Genes are continuous numbers (probabilities, not yes/no switches), so evolution is smooth. Clusters can be labelled "mostly Hawk" or "mostly Dove" during analysis. Hawkishness is only used in matrix mode and the hold weights only in physical mode; in the other mode they are neither drawn nor mutated, so matrix-mode runs are bit-for-bit identical to runs from before physical mode existed.
@@ -212,7 +213,7 @@ The ratio of starvation deaths to killed deaths is a useful metric (scarcity-dri
 Each organism has three behaviours, mapped to the genome:
 1. **Movement:** head toward the nearest visible food, otherwise wander (small random heading change per tick).
 2. **Food contest:** escalate or back down when two organisms reach the same food (the Hawk-Dove decision).
-3. **Unprovoked aggression:** attack another organism with no food involved. Behind a global toggle and OFF for the MVP and for validation.
+3. **Predation** (`aggression.enabled`; on in `default.json` since 2026-11-10, off in the built-in defaults and for validation): hunt, attack, kill and eat another organism. See "Predation" below.
 
 Details:
 - **Eating requires enveloping the food** (changed 2026-11-02; was "claimed when within 8 units"). `eating.envelopFraction` sets how far the organism must cover the food: eat distance = body radius + food radius − 2 × food radius × fraction. 0 = bodies just touch (8 units), 0.5 = organism edge reaches the food's centre (5), 1 = food fully inside the organism (2, the default). Organisms stop on top of their target instead of overshooting.
@@ -232,6 +233,15 @@ Details:
   - Fighters cannot move, eat elsewhere or reproduce, but still pay metabolism, so time spent fighting is a real cost. If one dies of anything else mid-fight, the other eats.
   - **Decision rule:** P(hold) = sigmoid(bias + w_own·e_self + w_opp·e_opp + w_owner·role + w_dur·t), with energies divided by the reproduction threshold, role = +1 owner / −1 intruder, t = fight length / 10. The five weights are genes. Founders start unconditional (random bias, other weights 0), i.e. the same mixed strategies as the matrix mode; any dependence on energy, ownership or time has to evolve. Named strategies are not in the code: "Hawk" is a high bias, "Bourgeois" would be a large positive owner weight, "assessor" a positive own-energy and negative opponent-energy weight.
   - **Logged payoff** per fight = energy change from start to end (food, damage, metabolism), or −start energy if it died. These are the entries of the empirical payoff matrix.
+- **Predation** (added 2026-11-10, replaces the old coin-flip attack; independent of the contest mode):
+  - **Who hunts:** the aggression gene a ∈ [0, 1] sets the preference between prey and food. An organism chases the nearest other organism in its sensing radius instead of the nearest food when `prey distance × (1 − a) < food distance × a` (with no food in sight, the sensing radius stands in for the food distance). So a = 0 never hunts, a = 0.5 goes for whichever is closer, a = 1 hunts anything in sight. No random draw. Direct kin (parent, children, siblings) are never hunted while `aggression.spareDirectKin` is on; this is a stand-in for the kin-recognition extension, without it a hunter's first victim is its own newborn. Organisms that are digesting, retreating, fleeing or already in a fight neither hunt nor get targeted mid-fight.
+  - **Attack:** once the hunter is within `aggression.range` (10) of its prey, a fight with no food starts and both are locked in place. Each tick, each side decides with its evolved **combat weights** whether to fight: P(fight) = sigmoid(bias + w_own·e_self + w_opp·e_opp + w_attacker·role + w_dur·t), same layout as the hold rule, role = +1 attacker / −1 defender.
+    - both fight: each loses `damagePerTick × (own energy / opponent energy)^energyStrength`; anyone at ≤ 0 dies.
+    - defender flees, attacker fights: the defender takes one hit on the way out, then runs straight away from the attacker for `fleeTicks` (10) at its own speed, ignoring food. Whether it gets away is decided by the two speed genes; the attacker can re-attack after `attackCooldown` (5) if it is still in range.
+    - attacker gives up: the attack ends with no damage.
+  - **Eating the kill:** whoever kills the other, attacker or defender, gains `killEnergyMultiplier × V` (2 × 20 = 40) and digests. Death cause is "killed".
+  - **Logged** per attack in the contest log (`kind` = `attack`, a = attacker, b = defender): fought / gave_up / fled, killer, duration, start energies, payoffs as full energy change, both aggression genes and both combat tendencies. The time series adds hunters, mean combat weights, and prey eaten / attacker eaten / escapes / abandoned.
+  - Nothing says "predator" or "prey": hunting only spreads if it pays. With aggression off, runs are bit-identical to before predation existed (no extra genes drawn or mutated).
 - **Processing order:** shuffle the organism order each tick using the seeded RNG, otherwise low-index organisms get a systematic advantage.
 - **Neighbour queries:** hide them behind one interface, `GetNeighbours(position, radius)`. Start with brute force. Later swap in a spatial hash grid with identical results (add a test that both return the same answers).
 
@@ -283,7 +293,7 @@ Run and verify each slice before starting the next. Until the viewer exists, dri
 Add in this order, each as a toggle, validating before enabling the next:
 1. **Evolving physical traits** (speed, sensing, body size). Every trait needs a cost and a benefit. Size makes fights asymmetric and breaks the clean Hawk-Dove theory, so validate before turning it on.
 2. **Diet as an evolvable trait** instead of hard-coded species: a continuous diet gene with a tradeoff (plant efficiency goes up as meat efficiency goes down), so herbivores and carnivores can emerge on their own. Hard-coded separate species is a last resort.
-3. **Unprovoked aggression as predation:** a winning attacker takes a fraction of the loser's energy. The loser dies if drained to 0. This is also what "cannibalism" is in this model, since everyone is the same species.
+3. **Unprovoked aggression as predation:** DONE 2026-11-10 (section 7, "Predation"), with a fixed meal of 2 × V per kill rather than a fraction of the loser's energy. This is also what "cannibalism" is in this model, since everyone is the same species. Still open: a diet tradeoff (extension 2), so that being good at hunting costs something at eating plants.
 4. **Kin recognition:** organisms refuse to attack others with a similar inherited "lineage tag" (not magical genome reading). Connects to kin selection (Hamilton's rule). Question: when does kin tolerance evolve, and does it stabilize populations against predation collapse?
 5. **Human-controlled organism** in the Godot viewer (should be nearly free if all organisms act through a common interface). For demos only. Do NOT use human-play data in the paper, since it would likely need a research ethics board review.
 6. Other possibilities: terrain, signalling, coalitions, an RL or LLM-driven agent as one more strategy.
@@ -315,6 +325,7 @@ Paper structure (recommended by the course): Introduction, Related Work, Backgro
 - Done (2026-11-02): solution structure (Sim, Runner, Sim.Tests, Godot viewer), and a first untested pass at slices 1-6 plus an early Godot viewer. The viewer was pulled forward from slice 9 on purpose: seeing the sim makes bugs visible that a log never shows. It still only reads sim state.
 - Done (2026-11-06, Chenkai_Branch): arena 2000×2000, patch depletion, digestion pause, and physical contest mode (see sections 2 and 7). Matrix mode verified bit-identical to before.
 - First physical-mode observation (3 seeds × 10,000 ticks, default.json, second half of each run; exploratory, not a result yet): fights last ~3 ticks, someone dies in 13-18% of them, the higher-energy side wins ~60%, and the mean hold probability rises from ~0.5 to 0.77-0.87. Own-energy weights went positive in all three seeds (fight when healthy). In two seeds the owner weight went negative and intruders won ~58% of fights with much better payoffs (+5 vs +0.3 to +1.0), the opposite of Bourgeois. Needs many seeds and an explanation before it goes in the paper (one candidate: the owner is whoever happened to be closest, which may correlate with something else).
+- Done (2026-11-10, Chenkai_Branch): predation (section 7). First observation (3 seeds × 10,000 ticks, default.json, second half; exploratory): the population settles lower (~190 vs ~250 without predation), but aggression stays low (mean 0.06-0.08) because attacking does not pay on average: only 7-10% of attacks end with the prey eaten, 5-7% end with the *attacker* eaten, and the mean attacker payoff is slightly negative (−0.4 to −0.9 energy). The stronger side wins every fight to the death. Meanwhile the prey side responds: fight-back probability rises from ~0.5 to 0.7-0.8, speed from 2.0 to 2.9-3.4 and sensing from 60 to 94-118, far more than without predation. So a small minority of opportunistic hunters persists and drives an arms race in everyone else. Whether a real predator niche can evolve (higher kill reward? diet tradeoff? size?) is an open experiment.
 - Next: validation run in matrix mode (slice 7), then multi-seed physical runs with the contest log, and an empirical payoff matrix from it.
 - Partner: the early proposal can be written the day of the deadline from sections 2, 6, and 10.
 - Open questions: renderer choice, who owns which experiments, exact headline experiments, branch workflow with the partner.

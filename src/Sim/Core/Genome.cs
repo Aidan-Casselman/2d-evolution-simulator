@@ -6,14 +6,16 @@ namespace EvolutionSim.Sim.Core;
 /// <param name="SensingRadius">How far the organism can see food and others.</param>
 /// <param name="Speed">Units moved per tick.</param>
 /// <param name="Hawkishness">Probability of escalating in a food contest (matrix contest mode only).</param>
-/// <param name="Aggression">Probability of an unprovoked attack on a nearby organism (toggle).</param>
+/// <param name="Aggression">How strongly the organism prefers hunting other organisms over food (aggression toggle). 0 = never hunts.</param>
 /// <param name="Hold">Decision weights for physical contests (physical contest mode only).</param>
+/// <param name="Combat">Fight-or-flee decision weights for attacks (aggression toggle only).</param>
 public readonly record struct Genome(
     double SensingRadius,
     double Speed,
     double Hawkishness,
     double Aggression,
-    HoldWeights Hold = default)
+    HoldWeights Hold = default,
+    HoldWeights Combat = default)
 {
     public static Genome CreateInitial(SimConfig config, SimRandom rng)
     {
@@ -30,13 +32,18 @@ public readonly record struct Genome(
         var hold = config.Contest.Mode == ContestMode.Physical
             ? HoldWeights.CreateInitial(genes.HoldWeights, rng)
             : default;
+        // Same rule for the fight-or-flee weights: only drawn when predation is on.
+        var combat = config.Aggression.Enabled
+            ? HoldWeights.CreateInitial(genes.CombatWeights, rng)
+            : default;
 
         return new Genome(
             genes.SensingRadius.Initial,
             genes.Speed.Initial,
             hawkishness,
             genes.Aggression.Initial,
-            hold);
+            hold,
+            combat);
     }
 }
 
@@ -46,6 +53,8 @@ public readonly record struct Genome(
 /// where energies are divided by the reproduction threshold, role is +1 for the organism that reached
 /// the food first and -1 for the intruder, and t is fight length in ticks / 10.
 /// Nothing in the code says "Hawk", "Dove" or "Bourgeois": any such strategy has to evolve in these weights.
+/// The same layout is reused for the fight-or-flee rule in attacks (Genome.Combat), where the role input
+/// (the <c>Owner</c> weight) is +1 for the attacker and -1 for the defender.
 /// </summary>
 public readonly record struct HoldWeights(double Bias, double OwnEnergy, double OpponentEnergy, double Owner, double Duration)
 {

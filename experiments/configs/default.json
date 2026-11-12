@@ -26,7 +26,8 @@
 	"hawkishnessInit": "Uniform",
 	"initialHawkFraction": 0.5,
 	"aggression": { "min": 0, "max": 1, "initial": 0, "mutate": true },
-	"holdWeights": { "min": -4, "max": 4, "initial": 0, "mutate": true }
+	"holdWeights": { "min": -4, "max": 4, "initial": 0, "mutate": true },
+	"combatWeights": { "min": -4, "max": 4, "initial": 0, "mutate": true }
   },
   "energy": {
 	"baselineDrain": 0.05,
@@ -42,6 +43,15 @@
 	"fightCost": 30,
 	"physical": { "damagePerTick": 2, "energyStrength": 1, "retreatTicks": 5 }
   },
-  "aggression": { "enabled": false, "range": 10 },
+  "aggression": {
+	"enabled": true,
+	"range": 10,
+	"damagePerTick": 2,
+	"energyStrength": 1,
+	"killEnergyMultiplier": 2,
+	"attackCooldown": 5,
+	"fleeTicks": 10,
+	"spareDirectKin": true
+  },
   "logging": { "interval": 10, "contestLog": false }
 }

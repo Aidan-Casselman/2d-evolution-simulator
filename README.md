@@ -64,6 +64,7 @@ Notable knobs beyond the decisions doc:
 
 - `eating.envelopFraction`: how far an organism must cover food before eating it. 0 = touching, 0.5 = edge reaches the food's centre, 1 = fully enveloped (default).
 - `eating.contestRange`, `eating.contestRequiresTarget`: who counts as "also at the food" when someone eats it.
+- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, aggressive genomes get a magenta outline and attacks a magenta ring and line.
 - `contest.mode`: `physical` (default.json: multi-tick fights, evolved hold-or-leave weights, no payoff table) or `matrix` (textbook Hawk-Dove, for validation; the built-in default). Physical-mode tuning lives in `contest.physical` and the weight range in `genes.holdWeights`.
 - `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
 - `genes.<gene>.mutate`: turn mutation off per gene.

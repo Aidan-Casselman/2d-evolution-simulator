@@ -22,7 +22,10 @@ public sealed class TimeSeriesLogger : IDisposable
         + "births,starvation_deaths,killed_deaths,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,attacks,"
         // Physical contest mode (appended so older column positions are unchanged).
         + "mean_fight_tendency,sd_fight_tendency,mean_w_bias,sd_w_bias,mean_w_own_energy,mean_w_opp_energy,mean_w_owner,mean_w_duration,"
-        + "owner_wins,intruder_wins,no_winner,fight_exchanges,patches_exhausted";
+        + "owner_wins,intruder_wins,no_winner,fight_exchanges,patches_exhausted,"
+        // Predation (aggression toggle), also appended.
+        + "hunters,mean_combat_tendency,sd_combat_tendency,mean_c_bias,mean_c_own_energy,mean_c_opp_energy,mean_c_attacker,"
+        + "predation_kills,defender_kills,escapes,attacks_abandoned";
 
     private readonly TextWriter _writer;
 
@@ -67,7 +70,15 @@ public sealed class TimeSeriesLogger : IDisposable
             s.IntruderWins.ToString(CultureInfo.InvariantCulture),
             s.NoWinner.ToString(CultureInfo.InvariantCulture),
             s.FightExchanges.ToString(CultureInfo.InvariantCulture),
-            s.PatchesExhausted.ToString(CultureInfo.InvariantCulture)));
+            s.PatchesExhausted.ToString(CultureInfo.InvariantCulture),
+            p.Hunters.ToString(CultureInfo.InvariantCulture),
+            Csv.F(p.CombatTendency.Mean), Csv.F(p.CombatTendency.StdDev),
+            Csv.F(p.CombatBias.Mean), Csv.F(p.CombatOwnEnergy.Mean),
+            Csv.F(p.CombatOpponentEnergy.Mean), Csv.F(p.CombatAttacker.Mean),
+            s.PredationKills.ToString(CultureInfo.InvariantCulture),
+            s.DefenderKills.ToString(CultureInfo.InvariantCulture),
+            s.Escapes.ToString(CultureInfo.InvariantCulture),
+            s.AttacksAbandoned.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -80,7 +91,8 @@ public sealed class ContestLogger : IDisposable
         "tick,kind,food_id,x,y,a_id,b_id,a_hawkishness,b_hawkishness,a_strategy,b_strategy,"
         + "winner_id,a_payoff,b_payoff,a_died,b_died,"
         // Fights: a = owner, b = intruder; strategy = held/left at the end; payoff = energy change over the fight.
-        + "duration,a_start_energy,b_start_energy,a_fight_tendency,b_fight_tendency";
+        // Attacks: a = attacker, b = defender; strategy = fought / gave_up / fled in the last round; winner = killer.
+        + "duration,a_start_energy,b_start_energy,a_fight_tendency,b_fight_tendency,a_aggression,b_aggression";
 
     private readonly TextWriter _writer;
 
@@ -100,13 +112,13 @@ public sealed class ContestLogger : IDisposable
         {
             string aStrategy = r.Kind switch
             {
-                ContestKind.Attack => "attack",
+                ContestKind.Attack => r.AEscalated ? "fought" : "gave_up",
                 ContestKind.Fight => r.AEscalated ? "held" : "left",
                 _ => r.AEscalated ? "H" : "D",
             };
             string bStrategy = r.Kind switch
             {
-                ContestKind.Attack => "defend",
+                ContestKind.Attack => r.BEscalated ? "fought" : "fled",
                 ContestKind.Fight => r.BEscalated ? "held" : "left",
                 _ => r.BEscalated ? "H" : "D",
             };
@@ -124,7 +136,8 @@ public sealed class ContestLogger : IDisposable
                 Csv.B(r.ADied), Csv.B(r.BDied),
                 r.Duration.ToString(CultureInfo.InvariantCulture),
                 Csv.F(r.AStartEnergy), Csv.F(r.BStartEnergy),
-                Csv.F(r.AHold), Csv.F(r.BHold)));
+                Csv.F(r.AHold), Csv.F(r.BHold),
+                Csv.F(r.AAggression), Csv.F(r.BAggression)));
         }
     }
 

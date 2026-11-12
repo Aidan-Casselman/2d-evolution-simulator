@@ -87,6 +87,13 @@ public sealed class SimConfig
         Genes.Hawkishness.Validate("genes.hawkishness", errors);
         Genes.Aggression.Validate("genes.aggression", errors);
         Genes.HoldWeights.Validate("genes.holdWeights", errors);
+        Genes.CombatWeights.Validate("genes.combatWeights", errors);
+        Check(Aggression.Range >= 0, "aggression.range must be >= 0");
+        Check(Aggression.DamagePerTick >= 0, "aggression.damagePerTick must be >= 0");
+        Check(Aggression.EnergyStrength >= 0, "aggression.energyStrength must be >= 0");
+        Check(Aggression.KillEnergyMultiplier >= 0, "aggression.killEnergyMultiplier must be >= 0");
+        Check(Aggression.AttackCooldown >= 0, "aggression.attackCooldown must be >= 0");
+        Check(Aggression.FleeTicks >= 0, "aggression.fleeTicks must be >= 0");
         Check(Contest.Physical.DamagePerTick >= 0, "contest.physical.damagePerTick must be >= 0");
         Check(Contest.Physical.EnergyStrength >= 0, "contest.physical.energyStrength must be >= 0");
         Check(Contest.Physical.RetreatTicks >= 0, "contest.physical.retreatTicks must be >= 0");
@@ -184,6 +191,11 @@ public sealed class GenesConfig
     /// and all other weights at Initial. Physical contest mode only.
     /// </summary>
     public GeneRange HoldWeights { get; set; } = new() { Min = -4, Max = 4, Initial = 0 };
+    /// <summary>
+    /// Range of every fight-or-flee decision weight used in attacks (same layout as HoldWeights; the role
+    /// input is +1 attacker / -1 defender). Only drawn and mutated when aggression is enabled.
+    /// </summary>
+    public GeneRange CombatWeights { get; set; } = new() { Min = -4, Max = 4, Initial = 0 };
 }
 
 public sealed class EnergyConfig
@@ -272,10 +284,22 @@ public sealed class PhysicalContestConfig
 
 public sealed class AggressionConfig
 {
-    /// <summary>Unprovoked attacks. OFF for the MVP and for validation.</summary>
+    /// <summary>Predation: organisms hunt, attack, kill and eat each other. OFF for validation.</summary>
     public bool Enabled { get; set; } = false;
-    /// <summary>Centre-to-centre distance within which an attack can happen.</summary>
+    /// <summary>Centre-to-centre distance within which a hunter can start an attack on its prey.</summary>
     public double Range { get; set; } = 10;
+    /// <summary>Energy lost per tick while both sides fight, before the strength scaling below. Also the one hit a fleeing defender takes.</summary>
+    public double DamagePerTick { get; set; } = 2;
+    /// <summary>Damage dealt = damagePerTick * (own energy / opponent energy)^energyStrength. 0 = symmetric.</summary>
+    public double EnergyStrength { get; set; } = 1;
+    /// <summary>Energy gained for eating a kill, as a multiple of one food item's value.</summary>
+    public double KillEnergyMultiplier { get; set; } = 2;
+    /// <summary>Ticks after an attack ends before the attacker can start another one (it can still chase).</summary>
+    public int AttackCooldown { get; set; } = 5;
+    /// <summary>Ticks a defender that fled runs straight away from its attacker, ignoring food.</summary>
+    public int FleeTicks { get; set; } = 10;
+    /// <summary>If true, organisms never hunt their own parent, children or siblings.</summary>
+    public bool SpareDirectKin { get; set; } = true;
 }
 
 public sealed class LoggingConfig

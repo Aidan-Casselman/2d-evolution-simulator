@@ -4,43 +4,155 @@ using EvolutionSim.Sim.Strategies;
 namespace EvolutionSim.Sim.Rules;
 
 /// <summary>
-/// Unprovoked attacks, behind <c>aggression.enabled</c> (OFF for the MVP).
-/// MVP version: coin-flip fight, the loser pays C. No energy is taken (predation is a later extension).
+/// Predation, behind <c>aggression.enabled</c>. An organism that is hunting (see Behaviour.ChoosePrey: the
+/// higher its aggression gene, the more it prefers organisms over food) attacks once its prey is in range.
+/// The attack is a multi-tick fight with no food. Each tick both sides decide with their evolved combat
+/// weights whether to keep fighting:
+/// - both fight: each takes damage scaled by the other's relative energy; anyone at 0 energy dies.
+/// - defender flees, attacker fights: the defender takes one last hit, then runs for a few ticks.
+/// - attacker gives up: the attack ends; a defender that chose to flee still runs.
+/// Whoever kills the other eats the body (killEnergyMultiplier x the value of one food item) and digests.
+/// Nothing here says "predator" or "prey": hunting only pays if it evolves to pay.
 /// </summary>
 internal static class Aggression
 {
     public static void Resolve(World world, List<Organism> order)
     {
+        Advance(world);
+        StartAttacks(world, order);
+    }
+
+    private static void StartAttacks(World world, List<Organism> order)
+    {
         double range = world.Config.Aggression.Range;
-        double c = world.Config.Contest.FightCost;
         int tick = world.Tick;
 
         foreach (var attacker in order)
         {
-            if (!attacker.Alive || attacker.LastAttackTick == tick) continue;
-            if (attacker.Genome.Aggression <= 0) continue;
+            if (!attacker.Alive || attacker.Fight != null || attacker.TargetPreyId < 0) continue;
+            if (tick < attacker.AttackCooldownEndTick) continue;
 
-            var victim = world.NearestOrganism(attacker.Position, range, other =>
-                other != attacker && other.LastAttackTick != tick);
-            if (victim == null) continue;
-            if (!Behaviour.DecideAttack(world, attacker)) continue;
+            int preyId = attacker.TargetPreyId;
+            var prey = world.NearestOrganism(attacker.Position, range, other => other.Id == preyId && other.Fight == null);
+            if (prey == null) continue;
 
-            attacker.LastAttackTick = tick;
-            victim.LastAttackTick = tick;
-
-            bool attackerWins = world.Rng.Chance(0.5);
-            var loser = attackerWins ? victim : attacker;
-            loser.Energy -= c;
-            bool loserDied = loser.Energy <= 0;
-            if (loserDied) world.Kill(loser, DeathCause.Killed);
+            var fight = new Fight(FightKind.Attack, attacker, prey, food: null, tick);
+            attacker.Fight = fight;
+            prey.Fight = fight;
+            world.FightList.Add(fight);
             world.Stats.Attacks++;
-
-            world.RecordContest(new ContestRecord(
-                tick, ContestKind.Attack, -1, attacker.Position,
-                attacker.Id, victim.Id, attacker.Genome.Hawkishness, victim.Genome.Hawkishness,
-                true, false, attackerWins ? attacker.Id : victim.Id,
-                attackerWins ? 0 : -c, attackerWins ? -c : 0,
-                !attackerWins && loserDied, attackerWins && loserDied));
         }
+    }
+
+    /// <summary>One round of every attack in progress, in the order they started (deterministic).</summary>
+    private static void Advance(World world)
+    {
+        var fights = world.FightList;
+        foreach (var fight in fights)
+            if (fight.Kind == FightKind.Attack && !fight.Ended) Round(world, fight);
+        fights.RemoveAll(f => f.Ended);
+    }
+
+    private static void Round(World world, Fight fight)
+    {
+        var attacker = fight.Owner;
+        var defender = fight.Intruder;
+        var cfg = world.Config.Aggression;
+        int elapsed = world.Tick - fight.StartTick - 1;
+
+        // Someone died of something else (starvation) since last round: no kill, nothing to eat.
+        if (!attacker.Alive || !defender.Alive)
+        {
+            Finish(world, fight, killer: null, attacker.Alive, defender.Alive);
+            return;
+        }
+
+        bool attackerFights = Behaviour.DecideCombat(world, attacker, defender, isAttacker: true, elapsed);
+        bool defenderFights = Behaviour.DecideCombat(world, defender, attacker, isAttacker: false, elapsed);
+
+        if (attackerFights && defenderFights)
+        {
+            double aEnergy = attacker.Energy, dEnergy = defender.Energy;
+            defender.Energy -= PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, aEnergy, dEnergy);
+            attacker.Energy -= PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, dEnergy, aEnergy);
+            fight.Exchanges++;
+            world.Stats.FightExchanges++;
+
+            bool aDead = attacker.Energy <= 0, dDead = defender.Energy <= 0;
+            if (aDead) world.Kill(attacker, DeathCause.Killed);
+            if (dDead) world.Kill(defender, DeathCause.Killed);
+            if (!aDead && !dDead) return; // fight goes on
+
+            Finish(world, fight, aDead && dDead ? null : aDead ? defender : attacker, true, true);
+            return;
+        }
+
+        if (attackerFights)
+        {
+            // The defender turns to run and takes one hit on the way out.
+            defender.Energy -= PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker.Energy, defender.Energy);
+            if (defender.Energy <= 0)
+            {
+                world.Kill(defender, DeathCause.Killed);
+                Finish(world, fight, attacker, true, false);
+                return;
+            }
+        }
+
+        Finish(world, fight, killer: null, attackerFights, defenderFights);
+    }
+
+    private static void Finish(World world, Fight fight, Organism? killer, bool attackerFought, bool defenderFought)
+    {
+        var attacker = fight.Owner;
+        var defender = fight.Intruder;
+        var cfg = world.Config.Aggression;
+        var stats = world.Stats;
+        int tick = world.Tick;
+
+        fight.Ended = true;
+        attacker.Fight = null;
+        defender.Fight = null;
+        attacker.AttackCooldownEndTick = tick + cfg.AttackCooldown;
+
+        if (killer != null)
+        {
+            killer.Energy += cfg.KillEnergyMultiplier * world.Config.Food.Value;
+            FoodContests.StartDigesting(world, killer);
+            if (killer == attacker) stats.PredationKills++;
+            else stats.DefenderKills++;
+        }
+        else if (attacker.Alive && defender.Alive)
+        {
+            if (!defenderFought)
+            {
+                Flee(world, defender, attacker);
+                stats.Escapes++;
+            }
+            if (!attackerFought) stats.AttacksAbandoned++;
+        }
+
+        double aPayoff = attacker.Alive ? attacker.Energy - fight.OwnerStartEnergy : -fight.OwnerStartEnergy;
+        double dPayoff = defender.Alive ? defender.Energy - fight.IntruderStartEnergy : -fight.IntruderStartEnergy;
+        world.RecordContest(new ContestRecord(
+            tick, ContestKind.Attack, -1, defender.Position,
+            attacker.Id, defender.Id, attacker.Genome.Hawkishness, defender.Genome.Hawkishness,
+            attackerFought, defenderFought, killer?.Id ?? -1, aPayoff, dPayoff, !attacker.Alive, !defender.Alive,
+            Duration: tick - fight.StartTick,
+            AStartEnergy: fight.OwnerStartEnergy,
+            BStartEnergy: fight.IntruderStartEnergy,
+            AHold: Behaviour.CombatTendency(attacker.Genome),
+            BHold: Behaviour.CombatTendency(defender.Genome),
+            AAggression: attacker.Genome.Aggression,
+            BAggression: defender.Genome.Aggression));
+    }
+
+    /// <summary>Run directly away from the attacker in a straight line for a few ticks, ignoring food.</summary>
+    private static void Flee(World world, Organism organism, Organism from)
+    {
+        var away = world.Space.Delta(from.Position, organism.Position);
+        organism.Heading = away.Length > 1e-9 ? Math.Atan2(away.Y, away.X) : world.Rng.NextAngle();
+        organism.FleeEndTick = world.Tick + world.Config.Aggression.FleeTicks;
+        organism.TargetFoodId = -1;
     }
 }

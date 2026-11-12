@@ -50,13 +50,27 @@ public sealed class Organism
 
     public bool IsRetreating(int tick) => tick < RetreatEndTick;
 
-    /// <summary>Digesting or retreating: ignores food and wanders.</summary>
-    public bool IsForagingPaused(int tick) => IsDigesting(tick) || IsRetreating(tick);
+    /// <summary>First tick at which an organism that fled an attack stops running.</summary>
+    public int FleeEndTick { get; internal set; }
 
-    /// <summary>The physical contest this organism is locked in, or null.</summary>
+    public bool IsFleeing(int tick) => tick < FleeEndTick;
+
+    /// <summary>Digesting, retreating or fleeing: ignores food (and prey).</summary>
+    public bool IsForagingPaused(int tick) => IsDigesting(tick) || IsRetreating(tick) || IsFleeing(tick);
+
+    /// <summary>The food fight or attack this organism is locked in, or null.</summary>
     public Fight? Fight { get; internal set; }
 
-    // One food interaction and one attack per organism per tick.
+    /// <summary>Organism this one is hunting this tick, or -1. Used by attacks and the viewer.</summary>
+    public int TargetPreyId { get; internal set; } = -1;
+
+    /// <summary>First tick at which this organism may start another attack.</summary>
+    public int AttackCooldownEndTick { get; internal set; }
+
+    /// <summary>Parent, child or sibling (shared parent). Founders (parent id 0) are unrelated.</summary>
+    public bool IsDirectKin(Organism other) =>
+        other.ParentId == Id || ParentId == other.Id || (ParentId != 0 && ParentId == other.ParentId);
+
+    // One food interaction per organism per tick.
     internal int LastFoodActionTick = -1;
-    internal int LastAttackTick = -1;
 }

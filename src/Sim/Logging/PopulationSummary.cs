@@ -42,15 +42,25 @@ public sealed record PopulationSummary(
     GeneStats HoldOwnEnergy,
     GeneStats HoldOpponentEnergy,
     GeneStats HoldOwner,
-    GeneStats HoldDuration)
+    GeneStats HoldDuration,
+    /// <summary>P(fight) at the start of an even attack (aggression toggle).</summary>
+    GeneStats CombatTendency,
+    GeneStats CombatBias,
+    GeneStats CombatOwnEnergy,
+    GeneStats CombatOpponentEnergy,
+    GeneStats CombatAttacker,
+    /// <summary>Organisms hunting another organism this tick.</summary>
+    int Hunters)
 {
     public static PopulationSummary Compute(World world)
     {
         var organisms = world.Organisms;
         double energy = 0;
         int maxGeneration = 0;
+        int hunters = 0;
         foreach (var o in organisms)
         {
+            if (o.TargetPreyId >= 0) hunters++;
             energy += o.Energy;
             maxGeneration = Math.Max(maxGeneration, o.Generation);
         }
@@ -69,7 +79,13 @@ public sealed record PopulationSummary(
             GeneStats.Compute(organisms, g => g.Hold.OwnEnergy),
             GeneStats.Compute(organisms, g => g.Hold.OpponentEnergy),
             GeneStats.Compute(organisms, g => g.Hold.Owner),
-            GeneStats.Compute(organisms, g => g.Hold.Duration));
+            GeneStats.Compute(organisms, g => g.Hold.Duration),
+            GeneStats.Compute(organisms, g => Behaviour.CombatTendency(g)),
+            GeneStats.Compute(organisms, g => g.Combat.Bias),
+            GeneStats.Compute(organisms, g => g.Combat.OwnEnergy),
+            GeneStats.Compute(organisms, g => g.Combat.OpponentEnergy),
+            GeneStats.Compute(organisms, g => g.Combat.Owner),
+            hunters);
     }
 }
 
