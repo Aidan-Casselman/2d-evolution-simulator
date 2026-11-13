@@ -1,6 +1,8 @@
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
+using EvolutionSim.Sim.Rules;
 using EvolutionSim.Sim.Spatial;
+using EvolutionSim.Sim.Strategies;
 
 namespace EvolutionSim.Sim.Tests;
 
@@ -76,6 +78,28 @@ public class EatingTests
         c.Food.InitialFood = 0;
         c.Food.SpawnRate = 0;
         return c;
+    }
+
+    [Fact]
+    public void DigestingOrganismIgnoresFoodUntilPauseEnds()
+    {
+        var config = EmptyWorldConfig();
+        config.Eating.DigestTicks = 10;
+        var world = new World(config);
+        world.AddFood(new Vec2(500, 500));
+        world.AddFood(new Vec2(500, 500));
+        var organism = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 0.5, 0, 0), parent: null);
+
+        world.Step(); // tick 1: eats one, digests until tick 11
+        Assert.Single(world.Food);
+        Assert.True(organism.IsDigesting(world.Tick));
+
+        for (int i = 0; i < 9; i++) world.Step(); // ticks 2-10: food in reach but ignored
+        Assert.Single(world.Food);
+        Assert.Equal(-1, organism.TargetFoodId);
+
+        for (int i = 0; i < 30; i++) world.Step(); // pause over: walks back and eats
+        Assert.Empty(world.Food);
     }
 
     [Fact]
@@ -192,6 +216,31 @@ public class SpatialIndexTests
 
         Assert.Equal(Run(SpatialIndexKind.BruteForce), Run(SpatialIndexKind.Grid));
     }
+
+    /// <summary>
+    /// Hunting queries organisms mid-movement, while the grid still holds start-of-tick cells.
+    /// The one-cell padding must cover that, so runs with every mechanic on stay identical.
+    /// </summary>
+    [Fact]
+    public void GridMatchesBruteForceWithDepletionPhysicalContestsAndPredation()
+    {
+        static List<(int, double, double, double)> Run(SpatialIndexKind kind)
+        {
+            var config = new SimConfig { Seed = 13 };
+            config.Spatial.Index = kind;
+            config.Food.Depletion.Enabled = true;
+            config.Eating.DigestTicks = 10;
+            config.Contest.Mode = ContestMode.Physical;
+            config.Aggression.Enabled = true;
+            config.Genes.Aggression.Initial = 0.5;
+            var world = new World(config);
+            for (int i = 0; i < 1500; i++) world.Step();
+            Assert.True(world.Stats.Attacks > 0 && world.Stats.FoodContests > 0);
+            return world.Organisms.Select(o => (o.Id, o.Position.X, o.Position.Y, o.Energy)).ToList();
+        }
+
+        Assert.Equal(Run(SpatialIndexKind.BruteForce), Run(SpatialIndexKind.Grid));
+    }
 }
 
 public class PatchAttributionTests
@@ -217,9 +266,43 @@ public class PatchAttributionTests
     public void PatchIndexIsNearestPatchWithinRadius()
     {
         var world = new World(new SimConfig { Seed = 5 });
-        var patch = world.FoodPatches[2];
+        var patch = world.FoodPatches[2].Position;
         Assert.Equal(2, world.PatchIndexOf(patch));
         Assert.Equal(-1, new World(new SimConfig { Food = { PatchCount = 0 } }).PatchIndexOf(patch));
+    }
+
+    [Fact]
+    public void DormantPatchAttractsNothing()
+    {
+        var world = new World(new SimConfig { Seed = 5 });
+        var patch = world.FoodPatches[2];
+        patch.Active = false;
+        Assert.NotEqual(2, world.PatchIndexOf(patch.Position));
+    }
+
+    [Fact]
+    public void PatchCountersAddUpWithDepletionPhysicalContestsAndPredation()
+    {
+        var config = new SimConfig { Seed = 7 };
+        config.Food.Depletion.Enabled = true;
+        config.Contest.Mode = ContestMode.Physical;
+        config.Aggression.Enabled = true;
+        config.Genes.Aggression.Initial = 0.4;
+        var world = new World(config);
+        for (int i = 0; i < 1500; i++) world.Step();
+
+        var s = world.Stats;
+        var all = s.Patches.Append(s.Outside).ToList();
+        Assert.True(s.PatchesExhausted > 0 && s.FoodContests > 0 && s.Attacks > 0); // all mechanics exercised
+        Assert.Equal(s.Births, all.Sum(p => p.Births));
+        Assert.Equal(s.StarvationDeaths, all.Sum(p => p.StarvationDeaths));
+        Assert.Equal(s.KilledDeaths, all.Sum(p => p.KilledDeaths));
+        Assert.Equal(s.FoodSpawned, all.Sum(p => p.FoodSpawned));
+        Assert.Equal(s.FoodEaten, all.Sum(p => p.FoodEaten));
+        Assert.Equal(s.FoodContests, all.Sum(p => p.FoodContests));
+        Assert.Equal(s.OwnerWins, all.Sum(p => p.OwnerWins));
+        Assert.Equal(s.IntruderWins, all.Sum(p => p.IntruderWins));
+        Assert.Equal(s.NoWinner, all.Sum(p => p.NoWinner));
     }
 }
 
@@ -237,7 +320,7 @@ public class ConfigOverrideTests
         Assert.Equal(2.5, config.Food.SpawnRate);
         Assert.Equal(HawkishnessInit.Binary, config.Genes.HawkishnessInit);
         Assert.Equal(9, config.Seed);
-        Assert.Equal(8, config.Food.PatchCount); // untouched values keep their defaults
+        Assert.Equal(new SimConfig().Food.PatchCount, config.Food.PatchCount); // untouched values keep their defaults
     }
 
     [Fact]
@@ -246,5 +329,357 @@ public class ConfigOverrideTests
         var root = System.Text.Json.Nodes.JsonNode.Parse("{}")!.AsObject();
         ConfigOverrides.Apply(root, "food.spawnRat=2");
         Assert.ThrowsAny<Exception>(() => SimConfig.FromJson(root.ToJsonString()));
+    }
+}
+
+public class PatchDepletionTests
+{
+    private static SimConfig OnePatch(bool depletion) => new()
+    {
+        Seed = 3,
+        Food =
+        {
+            PatchCount = 1,
+            SpawnRate = 1,
+            InitialFood = 0,
+            MaxFood = 10_000,
+            Depletion = { Enabled = depletion, Capacity = 5, RespawnDelay = 10, StaggerStart = false },
+        },
+        Organism = { InitialPopulation = 0 },
+    };
+
+    [Fact]
+    public void PatchExhaustsThenRespawnsElsewhereAfterDelay()
+    {
+        var world = new World(OnePatch(depletion: true));
+        var patch = world.FoodPatches[0];
+        var start = patch.Position;
+
+        for (int i = 0; i < 5; i++) world.Step();
+        Assert.False(patch.Active);
+        Assert.Equal(5, world.Food.Count);
+        Assert.Equal(1, world.Stats.PatchesExhausted);
+
+        // Dormant: nothing spawns until the respawn tick (5 + 10 = 15).
+        for (int i = 0; i < 9; i++) world.Step();
+        Assert.False(patch.Active);
+        Assert.Equal(5, world.Food.Count);
+
+        world.Step();
+        Assert.True(patch.Active);
+        Assert.NotEqual(start, patch.Position);
+        Assert.Equal(6, world.Food.Count);
+        Assert.Equal(4, patch.Remaining);
+    }
+
+    [Fact]
+    public void DisabledDepletionKeepsPatchesForever()
+    {
+        var world = new World(OnePatch(depletion: false));
+        var start = world.FoodPatches[0].Position;
+        for (int i = 0; i < 50; i++) world.Step();
+        Assert.True(world.FoodPatches[0].Active);
+        Assert.Equal(start, world.FoodPatches[0].Position);
+        Assert.Equal(50, world.Food.Count);
+    }
+
+    [Fact]
+    public void DormantPatchesReduceInflowInsteadOfBoostingOthers()
+    {
+        var config = new SimConfig
+        {
+            Food =
+            {
+                PatchCount = 4,
+                SpawnRate = 4,
+                InitialFood = 0,
+                MaxFood = 10_000,
+                Depletion = { Enabled = true, Capacity = 1_000, RespawnDelay = 1_000, StaggerStart = false },
+            },
+            Organism = { InitialPopulation = 0 },
+        };
+        var world = new World(config);
+        for (int i = 0; i < 3; i++)
+        {
+            world.FoodPatches[i].Active = false;
+            world.FoodPatches[i].RespawnTick = 1_000;
+        }
+
+        for (int i = 0; i < 100; i++) world.Step();
+
+        // One of four patches active: 1 food/tick, not the full 4.
+        Assert.Equal(100, world.Food.Count);
+        Assert.Equal(900, world.FoodPatches[3].Remaining);
+    }
+
+    [Fact]
+    public void StaggerStartGivesPatchesDifferentSupplies()
+    {
+        var config = new SimConfig { Food = { PatchCount = 32, InitialFood = 0, Depletion = { Enabled = true } } };
+        var world = new World(config);
+        var supplies = world.FoodPatches.Select(p => p.Remaining).ToList();
+        Assert.All(supplies, r => Assert.InRange(r, 1, config.Food.Depletion.Capacity));
+        Assert.True(supplies.Distinct().Count() > 10);
+    }
+}
+
+public class PhysicalContestTests
+{
+    // Sigmoid(+50) is 1 and Sigmoid(-50) is ~0, so these weights make the hold/leave choice certain.
+    private static readonly HoldWeights AlwaysHold = new(50, 0, 0, 0, 0);
+    private static readonly HoldWeights AlwaysLeave = new(-50, 0, 0, 0, 0);
+
+    private static SimConfig Config()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Contest.Mode = ContestMode.Physical;
+        c.Contest.Physical.EnergyStrength = 0; // symmetric damage keeps the arithmetic easy
+        c.Contest.Physical.DamagePerTick = 5;
+        return c;
+    }
+
+    /// <summary>Owner sits on the food; intruder is 4 units away (outside eat distance, inside contest range).</summary>
+    private static (World World, Food Food, Organism Owner, Organism Intruder) Setup(
+        HoldWeights owner, HoldWeights intruder, double ownerEnergy = 50, double intruderEnergy = 50)
+    {
+        var world = new World(Config());
+        var food = world.AddFood(new Vec2(500, 500));
+        var o = world.AddOrganism(new Vec2(500, 500), 0, ownerEnergy, new Genome(60, 0.5, 0, 0, owner), parent: null);
+        var i = world.AddOrganism(new Vec2(504, 500), Math.PI, intruderEnergy, new Genome(60, 0.5, 0, 0, intruder), parent: null);
+        world.Step(); // tick 1: owner reaches the food, intruder is there too -> fight starts, nobody eats yet
+        return (world, food, o, i);
+    }
+
+    [Fact]
+    public void ArrivingTogetherStartsAFightAndReservesTheFood()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysHold, AlwaysHold);
+        Assert.Single(world.Fights);
+        Assert.Same(owner, world.Fights[0].Owner);
+        Assert.Same(intruder, world.Fights[0].Intruder);
+        Assert.Contains(food, world.Food);
+        Assert.Null(world.NearestFood(food.Position, 50)); // nobody else can target it
+    }
+
+    [Fact]
+    public void WhoeverHoldsWhenTheOtherLeavesEats()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysLeave, AlwaysHold);
+        double before = intruder.Energy;
+        world.Step();
+
+        Assert.Empty(world.Fights);
+        Assert.DoesNotContain(food, world.Food);
+        Assert.Equal(1, world.Stats.IntruderWins);
+        Assert.True(owner.IsRetreating(world.Tick));
+        Assert.True(intruder.Energy > before + 15); // +20 food, minus one tick of metabolism
+    }
+
+    [Fact]
+    public void BothLeavingLeavesTheFoodUneaten()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysLeave, AlwaysLeave);
+        world.Step();
+
+        Assert.Empty(world.Fights);
+        Assert.Contains(food, world.Food);
+        Assert.Null(food.Fight);
+        Assert.Equal(1, world.Stats.NoWinner);
+        Assert.True(owner.IsRetreating(world.Tick) && intruder.IsRetreating(world.Tick));
+    }
+
+    [Fact]
+    public void BothHoldingFightUntilTheWeakerDies()
+    {
+        var (world, food, owner, intruder) = Setup(AlwaysHold, AlwaysHold, ownerEnergy: 50, intruderEnergy: 12);
+        for (int i = 0; i < 10 && world.Fights.Count > 0; i++) world.Step();
+
+        Assert.False(intruder.Alive);
+        Assert.True(owner.Alive);
+        Assert.DoesNotContain(food, world.Food);
+        Assert.Equal(1, world.Stats.OwnerWins);
+        Assert.True(world.Stats.FightExchanges >= 2);
+    }
+
+    [Fact]
+    public void MatrixModeNeverStartsFights()
+    {
+        var config = new SimConfig { Seed = 5 };
+        var world = new World(config);
+        for (int i = 0; i < 300; i++) world.Step();
+        Assert.True(world.Stats.FoodContests > 0);
+        Assert.Empty(world.Fights);
+        Assert.Equal(0, world.Stats.FightExchanges);
+    }
+
+    [Fact]
+    public void PhysicalModeIsDeterministic()
+    {
+        static (int, long, long, long) Run()
+        {
+            var config = new SimConfig { Seed = 9 };
+            config.Contest.Mode = ContestMode.Physical;
+            var world = new World(config);
+            for (int i = 0; i < 400; i++) world.Step();
+            return (world.Population, world.Stats.OwnerWins, world.Stats.IntruderWins, world.Stats.FightExchanges);
+        }
+        Assert.Equal(Run(), Run());
+    }
+
+    [Fact]
+    public void StrongerOrganismHitsHarderWhenEnergyStrengthIsOn()
+    {
+        var cfg = new PhysicalContestConfig { DamagePerTick = 2, EnergyStrength = 1 };
+        Assert.Equal(4, PhysicalContests.Damage(cfg, 80, 40), 6);
+        Assert.Equal(1, PhysicalContests.Damage(cfg, 40, 80), 6);
+    }
+}
+
+public class PredationTests
+{
+    private static readonly HoldWeights AlwaysFight = new(50, 0, 0, 0, 0);
+    private static readonly HoldWeights NeverFight = new(-50, 0, 0, 0, 0);
+
+    private static SimConfig Config()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Aggression.Enabled = true;
+        c.Aggression.EnergyStrength = 0; // symmetric damage keeps the arithmetic easy
+        c.Aggression.DamagePerTick = 5;
+        c.Eating.DigestTicks = 10;
+        return c;
+    }
+
+    private static Genome Hunter(HoldWeights combat, double speed = 2) => new(60, speed, 0.5, 1.0, default, combat);
+    private static Genome Grazer(HoldWeights combat, double speed = 2) => new(60, speed, 0.5, 0.0, default, combat);
+
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(0.2, false)]
+    [InlineData(0.6, false)]
+    [InlineData(0.7, true)]
+    [InlineData(1.0, true)]
+    public void AggressionSetsThePreferenceBetweenPreyAndFood(double aggression, bool hunts)
+    {
+        // Prey 20 away, food 10 away: hunt only if 20 * (1 - a) < 10 * a, i.e. a > 2/3.
+        var world = new World(Config());
+        var food = world.AddFood(new Vec2(510, 500));
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0.5, aggression), null);
+        var prey = world.AddOrganism(new Vec2(500, 520), 0, 50, Grazer(default), null);
+
+        Assert.Equal(hunts ? prey : null, Behaviour.ChoosePrey(world, hunter, food));
+    }
+
+    [Fact]
+    public void DirectKinAreSpared()
+    {
+        var world = new World(Config());
+        var parent = world.AddOrganism(new Vec2(500, 500), 0, 50, Hunter(AlwaysFight), null);
+        var child = world.AddOrganism(new Vec2(505, 500), 0, 50, Hunter(AlwaysFight), parent);
+        Assert.Null(Behaviour.ChoosePrey(world, parent, null));
+        Assert.Null(Behaviour.ChoosePrey(world, child, null));
+
+        world.Config.Aggression.SpareDirectKin = false;
+        Assert.Same(child, Behaviour.ChoosePrey(world, parent, null));
+    }
+
+    [Fact]
+    public void HunterKillsAndEatsPreyThatFightsBackAndLoses()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 12, Grazer(AlwaysFight), null);
+
+        for (int i = 0; i < 10 && prey.Alive; i++) world.Step();
+
+        Assert.False(prey.Alive);
+        Assert.True(hunter.Alive);
+        Assert.Equal(1, world.Stats.PredationKills);
+        Assert.True(hunter.IsDigesting(world.Tick));
+        // Took ~3 hits of 5 and ate 2 x 20: clearly ahead of where it started despite the damage.
+        Assert.True(hunter.Energy > 60 + 2 * 20 - 3 * 5 - 2);
+    }
+
+    [Fact]
+    public void DefenderCanKillAndEatTheAttacker()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 12, Hunter(AlwaysFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+
+        for (int i = 0; i < 10 && hunter.Alive; i++) world.Step();
+
+        Assert.False(hunter.Alive);
+        Assert.Equal(1, world.Stats.DefenderKills);
+        Assert.True(prey.Energy > 60);
+    }
+
+    [Fact]
+    public void FleeingPreyTakesOneHitThenRunsAndFasterPreyGetsAway()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight, speed: 1), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(NeverFight, speed: 4), null);
+
+        world.Step(); // attack starts
+        Assert.NotNull(prey.Fight);
+        world.Step(); // prey flees, takes the parting hit
+        Assert.Null(prey.Fight);
+        Assert.True(prey.IsFleeing(world.Tick));
+        Assert.Equal(1, world.Stats.Escapes);
+        Assert.True(prey.Energy < 60 - 5 + 0.01 && prey.Energy > 60 - 5 - 1); // one hit plus metabolism
+
+        for (int i = 0; i < 10; i++) world.Step();
+        Assert.True(prey.Alive);
+        Assert.Equal(1, world.Stats.Attacks); // never caught again
+        Assert.True(world.Space.DistanceSquared(hunter.Position, prey.Position) > 20 * 20);
+    }
+
+    [Fact]
+    public void AttackerThatGivesUpDoesNoDamage()
+    {
+        var world = new World(Config());
+        world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(NeverFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+
+        world.Step();
+        world.Step();
+        Assert.Equal(1, world.Stats.AttacksAbandoned);
+        Assert.Equal(0, world.Stats.FightExchanges);
+        Assert.True(prey.Energy > 59);
+    }
+
+    [Fact]
+    public void DisabledAggressionNeverHunts()
+    {
+        var config = new SimConfig { Seed = 4 };
+        config.Genes.Aggression.Initial = 1.0; // everyone maximally aggressive, but the toggle is off
+        var world = new World(config);
+        for (int i = 0; i < 200; i++) world.Step();
+        Assert.Equal(0, world.Stats.Attacks);
+        Assert.All(world.Organisms, o => Assert.Equal(-1, o.TargetPreyId));
+    }
+
+    [Fact]
+    public void PredationIsDeterministic()
+    {
+        static (int, long, long, long) Run()
+        {
+            var config = new SimConfig { Seed = 11 };
+            config.Aggression.Enabled = true;
+            config.Genes.Aggression.Initial = 0.6;
+            var world = new World(config);
+            for (int i = 0; i < 300; i++) world.Step();
+            return (world.Population, world.Stats.Attacks, world.Stats.PredationKills, world.Stats.Escapes);
+        }
+        var first = Run();
+        Assert.True(first.Item2 > 0); // attacks actually happened
+        Assert.Equal(first, Run());
     }
 }

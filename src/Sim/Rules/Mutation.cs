@@ -16,8 +16,22 @@ internal static class Mutation
             MutateGene(parent.SensingRadius, genes.SensingRadius, sigmaFraction, rng),
             MutateGene(parent.Speed, genes.Speed, sigmaFraction, rng),
             MutateGene(parent.Hawkishness, genes.Hawkishness, sigmaFraction, rng),
-            MutateGene(parent.Aggression, genes.Aggression, sigmaFraction, rng));
+            MutateGene(parent.Aggression, genes.Aggression, sigmaFraction, rng),
+            // Matrix mode skips these draws so its RNG sequence (and results) are unchanged.
+            world.Config.Contest.Mode == ContestMode.Physical
+                ? MutateHold(parent.Hold, genes.HoldWeights, sigmaFraction, rng)
+                : parent.Hold,
+            world.Config.Aggression.Enabled
+                ? MutateHold(parent.Combat, genes.CombatWeights, sigmaFraction, rng)
+                : parent.Combat);
     }
+
+    private static HoldWeights MutateHold(HoldWeights w, GeneRange range, double sigmaFraction, SimRandom rng) => new(
+        MutateGene(w.Bias, range, sigmaFraction, rng),
+        MutateGene(w.OwnEnergy, range, sigmaFraction, rng),
+        MutateGene(w.OpponentEnergy, range, sigmaFraction, rng),
+        MutateGene(w.Owner, range, sigmaFraction, rng),
+        MutateGene(w.Duration, range, sigmaFraction, rng));
 
     private static double MutateGene(double value, GeneRange range, double sigmaFraction, SimRandom rng)
     {

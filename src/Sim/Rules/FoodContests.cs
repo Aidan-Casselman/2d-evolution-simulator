@@ -1,11 +1,13 @@
+using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
 using EvolutionSim.Sim.Strategies;
 
 namespace EvolutionSim.Sim.Rules;
 
 /// <summary>
-/// Eating and Hawk-Dove contests. The payoff matrix is not hard-coded anywhere else:
-/// it emerges from V (food value) and C (fight cost) applied here.
+/// Eating, and starting contests when a second organism is at the same food.
+/// Contest mode "matrix" resolves the contest instantly with the textbook Hawk-Dove payoffs (validation
+/// baseline). Contest mode "physical" hands it to <see cref="PhysicalContests"/>, which has no payoff table.
 /// </summary>
 internal static class FoodContests
 {
@@ -14,32 +16,47 @@ internal static class FoodContests
         var config = world.Config;
         double eatDistance = config.EatDistance;
         int tick = world.Tick;
+        bool physical = config.Contest.Mode == ContestMode.Physical;
+
+        if (physical)
+            PhysicalContests.Advance(world);
 
         foreach (var eater in order)
         {
-            if (!eater.Alive || eater.LastFoodActionTick == tick) continue;
+            if (!eater.Alive || eater.Fight != null || eater.LastFoodActionTick == tick || eater.IsForagingPaused(tick))
+                continue;
 
             // Must have enveloped the food (see EatingConfig.EnvelopFraction), not just touched it.
             var food = world.NearestFood(eater.Position, eatDistance);
             if (food == null) continue;
-
-            food.Consumed = true;
-            world.Stats.FoodEaten++;
-            world.PatchCountersAt(food.Position).FoodEaten++;
-            eater.LastFoodActionTick = tick;
 
             Organism? rival = null;
             if (config.Contest.Enabled)
             {
                 rival = world.NearestOrganism(food.Position, config.Eating.ContestRange, other =>
                     other != eater
+                    && other.Fight == null
                     && other.LastFoodActionTick != tick
+                    && !other.IsForagingPaused(tick)
                     && (!config.Eating.ContestRequiresTarget || other.TargetFoodId == food.Id));
             }
+
+            if (rival != null && physical)
+            {
+                // The eater got there first: it is the owner, the rival the intruder. Nobody eats yet.
+                PhysicalContests.Start(world, eater, rival, food);
+                continue;
+            }
+
+            food.Consumed = true;
+            world.Stats.FoodEaten++;
+            world.PatchCountersAt(food.Position).FoodEaten++;
+            eater.LastFoodActionTick = tick;
 
             if (rival == null)
             {
                 eater.Energy += config.Food.Value;
+                StartDigesting(world, eater);
                 continue;
             }
 
@@ -97,6 +114,8 @@ internal static class FoodContests
 
         a.Energy += aPayoff;
         b.Energy += bPayoff;
+        if (aPayoff > 0) StartDigesting(world, a);
+        if (bPayoff > 0) StartDigesting(world, b);
         bool aDied = a.Energy <= 0;
         bool bDied = b.Energy <= 0;
         if (aDied) world.Kill(a, DeathCause.Killed);
@@ -107,4 +126,8 @@ internal static class FoodContests
             a.Id, b.Id, a.Genome.Hawkishness, b.Genome.Hawkishness,
             aHawk, bHawk, winnerId, aPayoff, bPayoff, aDied, bDied));
     }
+
+    /// <summary>Only organisms that actually got food digest; a contest loser can eat again straight away.</summary>
+    internal static void StartDigesting(World world, Organism organism) =>
+        organism.DigestEndTick = world.Tick + world.Config.Eating.DigestTicks;
 }

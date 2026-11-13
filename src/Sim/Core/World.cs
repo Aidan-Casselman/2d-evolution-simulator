@@ -10,9 +10,10 @@ public sealed class World
 {
     private readonly List<Organism> _organisms = new();
     private readonly List<Food> _food = new();
-    private readonly List<Vec2> _patches = new();
+    private readonly List<FoodPatch> _patches = new();
     private readonly List<Organism> _order = new();
     private readonly List<ContestRecord> _contests = new();
+    private readonly List<Fight> _fights = new();
     private readonly List<Food> _foodScratch = new();
     private readonly List<Organism> _organismScratch = new();
     private int _nextOrganismId = 1;
@@ -39,7 +40,7 @@ public sealed class World
 
         for (int i = 0; i < config.Organism.InitialPopulation; i++)
         {
-            var genome = Genome.CreateInitial(config.Genes, Rng);
+            var genome = Genome.CreateInitial(config, Rng);
             var position = new Vec2(Rng.Range(0, Space.Width), Rng.Range(0, Space.Height));
             AddOrganism(position, Rng.NextAngle(), config.Organism.StartEnergy, genome, parent: null);
         }
@@ -58,7 +59,10 @@ public sealed class World
     /// <summary>Living organisms (dead ones are removed at the end of each tick).</summary>
     public IReadOnlyList<Organism> Organisms => _organisms;
     public IReadOnlyList<Food> Food => _food;
-    public IReadOnlyList<Vec2> FoodPatches => _patches;
+    public IReadOnlyList<FoodPatch> FoodPatches => _patches;
+    /// <summary>Physical contests in progress.</summary>
+    public IReadOnlyList<Fight> Fights => _fights;
+    internal List<Fight> FightList => _fights;
     /// <summary>Contests and attacks resolved during the most recent tick.</summary>
     public IReadOnlyList<ContestRecord> ContestsThisTick => _contests;
 
@@ -100,7 +104,8 @@ public sealed class World
     }
 
     /// <summary>
-    /// Index of the nearest food patch within logging.patchRadius, or -1 if outside every patch.
+    /// Index of the nearest active food patch (at its current position) within logging.patchRadius,
+    /// or -1 if outside every active patch. Dormant patches attract nothing.
     /// Used for analysis attribution only; it never changes what happens in the sim.
     /// </summary>
     public int PatchIndexOf(Vec2 position)
@@ -110,7 +115,8 @@ public sealed class World
         double bestDistSq = double.MaxValue;
         for (int i = 0; i < _patches.Count; i++)
         {
-            double d = Space.DistanceSquared(position, _patches[i]);
+            if (!_patches[i].Active) continue;
+            double d = Space.DistanceSquared(position, _patches[i].Position);
             if (d <= r2 && d < bestDistSq)
             {
                 best = i;
@@ -134,6 +140,7 @@ public sealed class World
         double bestDistSq = double.MaxValue;
         foreach (var food in _foodScratch)
         {
+            if (food.Fight != null) continue; // reserved for the two organisms fighting over it
             double d = Space.DistanceSquared(position, food.Position);
             if (d < bestDistSq || (d == bestDistSq && best != null && food.Id < best.Id))
             {
@@ -167,6 +174,7 @@ public sealed class World
     {
         var food = new Food(_nextFoodId++, Space.Wrap(position));
         _food.Add(food);
+        Index.Add(food);
         Stats.FoodSpawned++;
         PatchCountersAt(food.Position).FoodSpawned++;
         return food;
@@ -184,6 +192,7 @@ public sealed class World
             heading,
             energy);
         _organisms.Add(organism);
+        Index.Add(organism);
         _aliveCount++;
         if (parent != null)
         {

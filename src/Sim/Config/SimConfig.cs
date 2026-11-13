@@ -67,6 +67,8 @@ public sealed class SimConfig
         Check(Food.MaxFood >= 0, "food.maxFood must be >= 0");
         Check(Food.InitialFood >= 0, "food.initialFood must be >= 0");
         Check(Food.Radius >= 0, "food.radius must be >= 0");
+        Check(Food.Depletion.Capacity >= 1, "food.depletion.capacity must be >= 1");
+        Check(Food.Depletion.RespawnDelay >= 0, "food.depletion.respawnDelay must be >= 0");
         Check(Organism.InitialPopulation >= 0, "organism.initialPopulation must be >= 0");
         Check(Organism.MaxPopulation >= Organism.InitialPopulation, "organism.maxPopulation must be >= initialPopulation");
         Check(Organism.BodyRadius > 0, "organism.bodyRadius must be > 0");
@@ -77,6 +79,7 @@ public sealed class SimConfig
         Check(Eating.EnvelopFraction is >= 0 and <= 1, "eating.envelopFraction must be in [0, 1]");
         Check(EatDistance >= 0, "eating.envelopFraction too high for this body/food radius (eat distance < 0)");
         Check(Eating.ContestRange >= 0, "eating.contestRange must be >= 0");
+        Check(Eating.DigestTicks >= 0, "eating.digestTicks must be >= 0");
         Check(Contest.FightCost >= 0, "contest.fightCost must be >= 0");
         Check(Logging.Interval >= 1, "logging.interval must be >= 1");
         Check(Logging.PatchRadius > 0, "logging.patchRadius must be > 0");
@@ -87,6 +90,17 @@ public sealed class SimConfig
         Genes.Speed.Validate("genes.speed", errors);
         Genes.Hawkishness.Validate("genes.hawkishness", errors);
         Genes.Aggression.Validate("genes.aggression", errors);
+        Genes.HoldWeights.Validate("genes.holdWeights", errors);
+        Genes.CombatWeights.Validate("genes.combatWeights", errors);
+        Check(Aggression.Range >= 0, "aggression.range must be >= 0");
+        Check(Aggression.DamagePerTick >= 0, "aggression.damagePerTick must be >= 0");
+        Check(Aggression.EnergyStrength >= 0, "aggression.energyStrength must be >= 0");
+        Check(Aggression.KillEnergyMultiplier >= 0, "aggression.killEnergyMultiplier must be >= 0");
+        Check(Aggression.AttackCooldown >= 0, "aggression.attackCooldown must be >= 0");
+        Check(Aggression.FleeTicks >= 0, "aggression.fleeTicks must be >= 0");
+        Check(Contest.Physical.DamagePerTick >= 0, "contest.physical.damagePerTick must be >= 0");
+        Check(Contest.Physical.EnergyStrength >= 0, "contest.physical.energyStrength must be >= 0");
+        Check(Contest.Physical.RetreatTicks >= 0, "contest.physical.retreatTicks must be >= 0");
         Check(Genes.Hawkishness.Min >= 0 && Genes.Hawkishness.Max <= 1, "genes.hawkishness range must lie in [0, 1]");
         Check(Genes.Aggression.Min >= 0 && Genes.Aggression.Max <= 1, "genes.aggression range must lie in [0, 1]");
         Check(Genes.SensingRadius.Min >= 0, "genes.sensingRadius.min must be >= 0");
@@ -99,29 +113,42 @@ public sealed class SimConfig
 
 public sealed class WorldConfig
 {
-    public double Width { get; set; } = 1000;
-    public double Height { get; set; } = 1000;
+    public double Width { get; set; } = 2000;
+    public double Height { get; set; } = 2000;
 }
 
 public sealed class FoodConfig
 {
     /// <summary>Items per tick. Fractional rates accumulate deterministically (1.5 = 1, 2, 1, 2, ...).</summary>
-    public double SpawnRate { get; set; } = 1.5;
+    public double SpawnRate { get; set; } = 6;
     /// <summary>Number of fixed Gaussian food patches. 0 = uniform spawning.</summary>
-    public int PatchCount { get; set; } = 8;
+    public int PatchCount { get; set; } = 32;
     public double PatchSigma { get; set; } = 50;
-    public int MaxFood { get; set; } = 500;
-    public int InitialFood { get; set; } = 200;
+    public int MaxFood { get; set; } = 2000;
+    public int InitialFood { get; set; } = 800;
     /// <summary>V in the Hawk-Dove game.</summary>
     public double Value { get; set; } = 20;
     public double Radius { get; set; } = 3;
+    /// <summary>Patches run out and move. Off = fixed, inexhaustible patches.</summary>
+    public PatchDepletionConfig Depletion { get; set; } = new();
+}
+
+public sealed class PatchDepletionConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>Food items a patch produces before it is exhausted (initial food counts too).</summary>
+    public int Capacity { get; set; } = 200;
+    /// <summary>Ticks an exhausted patch stays dormant before reappearing at a new random position.</summary>
+    public int RespawnDelay { get; set; } = 300;
+    /// <summary>Start each patch with a random supply in [1, capacity] instead of full, so exhaustion is staggered.</summary>
+    public bool StaggerStart { get; set; } = true;
 }
 
 public sealed class OrganismConfig
 {
-    public int InitialPopulation { get; set; } = 100;
+    public int InitialPopulation { get; set; } = 200;
     /// <summary>Safety cap only, so a bug cannot freeze batch runs.</summary>
-    public int MaxPopulation { get; set; } = 1000;
+    public int MaxPopulation { get; set; } = 4000;
     public double BodyRadius { get; set; } = 5;
     public double StartEnergy { get; set; } = 50;
     /// <summary>Std dev (radians) of the random heading change per tick while wandering.</summary>
@@ -163,6 +190,16 @@ public sealed class GenesConfig
     /// <summary>Only used with <see cref="HawkishnessInit.Binary"/>.</summary>
     public double InitialHawkFraction { get; set; } = 0.5;
     public GeneRange Aggression { get; set; } = new() { Min = 0, Max = 1, Initial = 0 };
+    /// <summary>
+    /// Range of every physical-contest decision weight (see HoldWeights). Founders get a uniform random bias
+    /// and all other weights at Initial. Physical contest mode only.
+    /// </summary>
+    public GeneRange HoldWeights { get; set; } = new() { Min = -4, Max = 4, Initial = 0 };
+    /// <summary>
+    /// Range of every fight-or-flee decision weight used in attacks (same layout as HoldWeights; the role
+    /// input is +1 attacker / -1 defender). Only drawn and mutated when aggression is enabled.
+    /// </summary>
+    public GeneRange CombatWeights { get; set; } = new() { Min = -4, Max = 4, Initial = 0 };
 }
 
 public sealed class EnergyConfig
@@ -202,25 +239,71 @@ public sealed class EatingConfig
     public double ContestRange { get; set; } = 8;
     /// <summary>If true, a contender must also be heading for that food this tick (not just passing by).</summary>
     public bool ContestRequiresTarget { get; set; } = true;
+    /// <summary>
+    /// Digestion pause (handling time): after gaining energy from food, an organism ignores food for this many ticks
+    /// and wanders instead. Caps intake at Value / DigestTicks per tick. 0 = off.
+    /// </summary>
+    public int DigestTicks { get; set; } = 0;
 
     public double EatDistance(double bodyRadius, double foodRadius) =>
         bodyRadius + foodRadius - 2 * foodRadius * EnvelopFraction;
+}
+
+public enum ContestMode
+{
+    /// <summary>
+    /// Textbook Hawk-Dove: each organism rolls its hawkishness gene, the payoff comes from Maynard Smith's
+    /// matrix (V/2, V/0, V or -C). Hard-codes the game; kept as the validation baseline.
+    /// </summary>
+    Matrix,
+    /// <summary>
+    /// Multi-tick fight with no payoff table: each tick each organism holds (both take damage) or leaves
+    /// (gets nothing). Whoever is left eats. The game structure has to be measured, not assumed.
+    /// </summary>
+    Physical,
 }
 
 public sealed class ContestConfig
 {
     /// <summary>If false, a second organism at the food never contests; the first one just eats.</summary>
     public bool Enabled { get; set; } = true;
-    /// <summary>C in the Hawk-Dove game: paid by the loser of a Hawk-Hawk fight.</summary>
+    public ContestMode Mode { get; set; } = ContestMode.Matrix;
+    /// <summary>C in the Hawk-Dove game: paid by the loser of a Hawk-Hawk fight. Matrix mode only.</summary>
     public double FightCost { get; set; } = 30;
+    public PhysicalContestConfig Physical { get; set; } = new();
+}
+
+public sealed class PhysicalContestConfig
+{
+    /// <summary>Energy each organism loses per tick while both hold, before the strength scaling below.</summary>
+    public double DamagePerTick { get; set; } = 2;
+    /// <summary>
+    /// Damage dealt = damagePerTick * (own energy / opponent energy)^energyStrength.
+    /// 0 = symmetric fights; 1 = a healthier organism hits proportionally harder.
+    /// </summary>
+    public double EnergyStrength { get; set; } = 1;
+    /// <summary>Ticks an organism that left a fight ignores food and moves away.</summary>
+    public int RetreatTicks { get; set; } = 5;
 }
 
 public sealed class AggressionConfig
 {
-    /// <summary>Unprovoked attacks. OFF for the MVP and for validation.</summary>
+    /// <summary>Predation: organisms hunt, attack, kill and eat each other. OFF for validation.</summary>
     public bool Enabled { get; set; } = false;
-    /// <summary>Centre-to-centre distance within which an attack can happen.</summary>
+    /// <summary>Centre-to-centre distance within which a hunter can start an attack on its prey.</summary>
     public double Range { get; set; } = 10;
+    /// <summary>Energy lost per tick while both sides fight, before the strength scaling below. Also the one hit a fleeing defender takes.</summary>
+    public double DamagePerTick { get; set; } = 2;
+    /// <summary>Damage dealt = damagePerTick * (own energy / opponent energy)^energyStrength. 0 = symmetric.</summary>
+    public double EnergyStrength { get; set; } = 1;
+    /// <summary>Energy gained for eating a kill, as a multiple of one food item's value.</summary>
+    public double KillEnergyMultiplier { get; set; } = 2;
+    /// <summary>Ticks after an attack ends before the attacker can start another one (it can still chase).</summary>
+    public int AttackCooldown { get; set; } = 5;
+    /// <summary>Ticks a defender that fled runs straight away from its attacker, ignoring food.</summary>
+    public int FleeTicks { get; set; } = 10;
+    /// <summary>If true, organisms never hunt their own parent, children or siblings.</summary>
+    public bool SpareDirectKin { get; set; } = true;
 }
 
 public enum SpatialIndexKind

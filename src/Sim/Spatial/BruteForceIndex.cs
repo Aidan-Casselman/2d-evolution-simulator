@@ -16,6 +16,15 @@ public sealed class BruteForceIndex : INeighbourIndex
     {
     }
 
+    // Reads the world's lists directly, so new items are always visible.
+    public void Add(Organism organism)
+    {
+    }
+
+    public void Add(Food food)
+    {
+    }
+
     public void QueryOrganisms(Vec2 position, double radius, List<Organism> results)
     {
         results.Clear();

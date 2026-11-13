@@ -1,5 +1,6 @@
 using System.Globalization;
 using EvolutionSim.Sim.Core;
+using EvolutionSim.Sim.Strategies;
 
 namespace EvolutionSim.Sim.Logging;
 
@@ -19,7 +20,13 @@ public sealed class TimeSeriesLogger : IDisposable
         "tick,population,food,"
         + "mean_sensing,sd_sensing,mean_speed,sd_speed,mean_hawkishness,sd_hawkishness,mean_aggression,sd_aggression,"
         + "mean_energy,max_generation,"
-        + "births,starvation_deaths,killed_deaths,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,attacks";
+        + "births,starvation_deaths,killed_deaths,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,attacks,"
+        // Physical contest mode (appended so older column positions are unchanged).
+        + "mean_fight_tendency,sd_fight_tendency,mean_w_bias,sd_w_bias,mean_w_own_energy,mean_w_opp_energy,mean_w_owner,mean_w_duration,"
+        + "owner_wins,intruder_wins,no_winner,fight_exchanges,patches_exhausted,"
+        // Predation (aggression toggle), also appended.
+        + "hunters,mean_combat_tendency,sd_combat_tendency,mean_c_bias,mean_c_own_energy,mean_c_opp_energy,mean_c_attacker,"
+        + "predation_kills,defender_kills,escapes,attacks_abandoned";
 
     private readonly TextWriter _writer;
 
@@ -55,22 +62,43 @@ public sealed class TimeSeriesLogger : IDisposable
             s.HawkHawk.ToString(CultureInfo.InvariantCulture),
             s.HawkDove.ToString(CultureInfo.InvariantCulture),
             s.DoveDove.ToString(CultureInfo.InvariantCulture),
-            s.Attacks.ToString(CultureInfo.InvariantCulture)));
+            s.Attacks.ToString(CultureInfo.InvariantCulture),
+            Csv.F(p.FightTendency.Mean), Csv.F(p.FightTendency.StdDev),
+            Csv.F(p.HoldBias.Mean), Csv.F(p.HoldBias.StdDev),
+            Csv.F(p.HoldOwnEnergy.Mean), Csv.F(p.HoldOpponentEnergy.Mean),
+            Csv.F(p.HoldOwner.Mean), Csv.F(p.HoldDuration.Mean),
+            s.OwnerWins.ToString(CultureInfo.InvariantCulture),
+            s.IntruderWins.ToString(CultureInfo.InvariantCulture),
+            s.NoWinner.ToString(CultureInfo.InvariantCulture),
+            s.FightExchanges.ToString(CultureInfo.InvariantCulture),
+            s.PatchesExhausted.ToString(CultureInfo.InvariantCulture),
+            p.Hunters.ToString(CultureInfo.InvariantCulture),
+            Csv.F(p.CombatTendency.Mean), Csv.F(p.CombatTendency.StdDev),
+            Csv.F(p.CombatBias.Mean), Csv.F(p.CombatOwnEnergy.Mean),
+            Csv.F(p.CombatOpponentEnergy.Mean), Csv.F(p.CombatAttacker.Mean),
+            s.PredationKills.ToString(CultureInfo.InvariantCulture),
+            s.DefenderKills.ToString(CultureInfo.InvariantCulture),
+            s.Escapes.ToString(CultureInfo.InvariantCulture),
+            s.AttacksAbandoned.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();
 }
 
 /// <summary>
-/// One row per food patch (plus patch -1 = outside every patch) every interval.
+/// One row per food patch (plus patch -1 = outside every active patch) every interval.
 /// Population and genes are a snapshot; event counters are cumulative, like timeseries.csv.
+/// With patch depletion, a patch keeps its index when it respawns elsewhere, so x/y can change between
+/// rows; while dormant it attracts nothing (everything near it counts as outside).
 /// </summary>
 public sealed class PatchLogger : IDisposable
 {
     public const string Header =
         "tick,patch,x,y,population,food,"
         + "mean_sensing,sd_sensing,mean_speed,sd_speed,mean_hawkishness,sd_hawkishness,mean_aggression,sd_aggression,"
-        + "mean_energy,births,starvation_deaths,killed_deaths,food_spawned,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove";
+        + "mean_energy,births,starvation_deaths,killed_deaths,food_spawned,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,"
+        // Patch depletion and physical contest mode (appended).
+        + "active,remaining,owner_wins,intruder_wins,no_winner,mean_fight_tendency,sd_fight_tendency";
 
     private readonly TextWriter _writer;
     private List<Organism>[] _buckets = Array.Empty<List<Organism>>();
@@ -113,13 +141,13 @@ public sealed class PatchLogger : IDisposable
         for (int i = 0; i <= patchCount; i++)
         {
             bool outside = i == patchCount;
-            var centre = outside ? (Vec2?)null : world.FoodPatches[i];
+            var patch = outside ? null : world.FoodPatches[i];
             var counters = outside ? world.Stats.Outside : world.Stats.Patches[i];
-            WriteRow(world.Tick, outside ? -1 : i, centre, _buckets[i], _foodCounts[i], counters);
+            WriteRow(world, outside ? -1 : i, patch, _buckets[i], _foodCounts[i], counters);
         }
     }
 
-    private void WriteRow(int tick, int patch, Vec2? centre, List<Organism> organisms, int foodCount, PatchCounters c)
+    private void WriteRow(World world, int index, FoodPatch? patch, List<Organism> organisms, int foodCount, PatchCounters c)
     {
         double energy = 0;
         foreach (var o in organisms) energy += o.Energy;
@@ -127,11 +155,14 @@ public sealed class PatchLogger : IDisposable
         var speed = GeneStats.Compute(organisms, g => g.Speed);
         var hawk = GeneStats.Compute(organisms, g => g.Hawkishness);
         var aggression = GeneStats.Compute(organisms, g => g.Aggression);
+        var config = world.Config;
+        var fightTendency = GeneStats.Compute(organisms, g => Behaviour.FightTendency(config, g));
+        bool depletion = config.Food.Depletion.Enabled;
 
         _writer.WriteLine(string.Join(',',
-            tick.ToString(CultureInfo.InvariantCulture),
-            patch.ToString(CultureInfo.InvariantCulture),
-            centre is Vec2 p ? Csv.F(p.X) : "", centre is Vec2 q ? Csv.F(q.Y) : "",
+            world.Tick.ToString(CultureInfo.InvariantCulture),
+            index.ToString(CultureInfo.InvariantCulture),
+            patch != null ? Csv.F(patch.Position.X) : "", patch != null ? Csv.F(patch.Position.Y) : "",
             organisms.Count.ToString(CultureInfo.InvariantCulture),
             foodCount.ToString(CultureInfo.InvariantCulture),
             Csv.F(sensing.Mean), Csv.F(sensing.StdDev),
@@ -147,7 +178,13 @@ public sealed class PatchLogger : IDisposable
             c.FoodContests.ToString(CultureInfo.InvariantCulture),
             c.HawkHawk.ToString(CultureInfo.InvariantCulture),
             c.HawkDove.ToString(CultureInfo.InvariantCulture),
-            c.DoveDove.ToString(CultureInfo.InvariantCulture)));
+            c.DoveDove.ToString(CultureInfo.InvariantCulture),
+            patch == null ? "" : Csv.B(patch.Active),
+            patch == null || !depletion ? "" : patch.Remaining.ToString(CultureInfo.InvariantCulture),
+            c.OwnerWins.ToString(CultureInfo.InvariantCulture),
+            c.IntruderWins.ToString(CultureInfo.InvariantCulture),
+            c.NoWinner.ToString(CultureInfo.InvariantCulture),
+            Csv.F(fightTendency.Mean), Csv.F(fightTendency.StdDev)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -158,7 +195,10 @@ public sealed class SnapshotLogger : IDisposable
 {
     public const string Header =
         "tick,id,parent_id,generation,birth_tick,age,children,x,y,heading,energy,patch,target_food_id,"
-        + "sensing,speed,hawkishness,aggression";
+        + "sensing,speed,hawkishness,aggression,"
+        // Physical contests, predation and foraging state (appended). h_* = hold weights, c_* = combat weights.
+        + "target_prey_id,in_fight,foraging_paused,fight_tendency,combat_tendency,"
+        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration";
 
     private readonly TextWriter _writer;
 
@@ -175,15 +215,22 @@ public sealed class SnapshotLogger : IDisposable
     public void Write(World world)
     {
         var ic = CultureInfo.InvariantCulture;
+        var config = world.Config;
         foreach (var o in world.Organisms)
         {
             var g = o.Genome;
+            var h = g.Hold;
+            var c = g.Combat;
             _writer.WriteLine(string.Join(',',
                 world.Tick.ToString(ic), o.Id.ToString(ic), o.ParentId.ToString(ic),
                 o.Generation.ToString(ic), o.BirthTick.ToString(ic), o.Age.ToString(ic), o.ChildCount.ToString(ic),
                 Csv.F(o.Position.X), Csv.F(o.Position.Y), Csv.F(o.Heading), Csv.F(o.Energy),
                 world.PatchIndexOf(o.Position).ToString(ic), o.TargetFoodId.ToString(ic),
-                Csv.F(g.SensingRadius), Csv.F(g.Speed), Csv.F(g.Hawkishness), Csv.F(g.Aggression)));
+                Csv.F(g.SensingRadius), Csv.F(g.Speed), Csv.F(g.Hawkishness), Csv.F(g.Aggression),
+                o.TargetPreyId.ToString(ic), Csv.B(o.Fight != null), Csv.B(o.IsForagingPaused(world.Tick)),
+                Csv.F(Behaviour.FightTendency(config, g)), Csv.F(Behaviour.CombatTendency(g)),
+                Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
+                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration)));
         }
     }
 
@@ -195,7 +242,10 @@ public sealed class ContestLogger : IDisposable
 {
     public const string Header =
         "tick,kind,food_id,x,y,patch,a_id,b_id,a_hawkishness,b_hawkishness,a_strategy,b_strategy,"
-        + "winner_id,a_payoff,b_payoff,a_died,b_died";
+        + "winner_id,a_payoff,b_payoff,a_died,b_died,"
+        // Fights: a = owner, b = intruder; strategy = held/left at the end; payoff = energy change over the fight.
+        // Attacks: a = attacker, b = defender; strategy = fought / gave_up / fled in the last round; winner = killer.
+        + "duration,a_start_energy,b_start_energy,a_fight_tendency,b_fight_tendency,a_aggression,b_aggression";
 
     private readonly TextWriter _writer;
 
@@ -214,11 +264,21 @@ public sealed class ContestLogger : IDisposable
     {
         foreach (var r in world.ContestsThisTick)
         {
-            string aStrategy = r.Kind == ContestKind.Attack ? "attack" : r.AEscalated ? "H" : "D";
-            string bStrategy = r.Kind == ContestKind.Attack ? "defend" : r.BEscalated ? "H" : "D";
+            string aStrategy = r.Kind switch
+            {
+                ContestKind.Attack => r.AEscalated ? "fought" : "gave_up",
+                ContestKind.Fight => r.AEscalated ? "held" : "left",
+                _ => r.AEscalated ? "H" : "D",
+            };
+            string bStrategy = r.Kind switch
+            {
+                ContestKind.Attack => r.BEscalated ? "fought" : "fled",
+                ContestKind.Fight => r.BEscalated ? "held" : "left",
+                _ => r.BEscalated ? "H" : "D",
+            };
             _writer.WriteLine(string.Join(',',
                 r.Tick.ToString(CultureInfo.InvariantCulture),
-                r.Kind == ContestKind.Food ? "food" : "attack",
+                r.Kind switch { ContestKind.Food => "food", ContestKind.Fight => "fight", _ => "attack" },
                 r.FoodId.ToString(CultureInfo.InvariantCulture),
                 Csv.F(r.Position.X), Csv.F(r.Position.Y),
                 world.PatchIndexOf(r.Position).ToString(CultureInfo.InvariantCulture),
@@ -228,7 +288,11 @@ public sealed class ContestLogger : IDisposable
                 aStrategy, bStrategy,
                 r.WinnerId.ToString(CultureInfo.InvariantCulture),
                 Csv.F(r.APayoff), Csv.F(r.BPayoff),
-                Csv.B(r.ADied), Csv.B(r.BDied)));
+                Csv.B(r.ADied), Csv.B(r.BDied),
+                r.Duration.ToString(CultureInfo.InvariantCulture),
+                Csv.F(r.AStartEnergy), Csv.F(r.BStartEnergy),
+                Csv.F(r.AHold), Csv.F(r.BHold),
+                Csv.F(r.AAggression), Csv.F(r.BAggression)));
         }
     }
 

@@ -48,6 +48,10 @@ public sealed class SpatialHashGrid : INeighbourIndex
             if (!food.Consumed) _foodCells[CellOf(food.Position)].Add(food);
     }
 
+    public void Add(Organism organism) => _organismCells[CellOf(organism.Position)].Add(organism);
+
+    public void Add(Food food) => _foodCells[CellOf(food.Position)].Add(food);
+
     public void QueryOrganisms(Vec2 position, double radius, List<Organism> results)
     {
         results.Clear();

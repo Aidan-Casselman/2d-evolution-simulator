@@ -31,7 +31,16 @@ Last updated: 2026-11-02
 
 **Why this fits MAS:** decentralized agents with partial observability (limited sensing radius), strategic interaction over contested resources, evolutionary game theory (Hawk-Dove, Maynard Smith), replicator dynamics, and possible extensions to kin selection, coalitions, and signalling.
 
-**Core design idea:** the Hawk-Dove payoff matrix is NOT hard-coded. It emerges from contest rules (fight cost C, resource value V). The classic matrix is the theoretical prediction, and the simulation is the test of whether it holds once movement, space, and limited sensing exist. That is also the validation story for the paper.
+**Core design idea:** we do not hard-code Hawk-Dove or any other game. Organisms interact physically (they fight over food tick by tick, take damage, and can walk away), and each one decides what to do with an evolved rule that reacts to what it can observe. Any game structure (Hawk-Dove, war of attrition, Bourgeois-style ownership, prisoner's dilemma, ...) has to be *measured* from logged outcomes with empirical game-theoretic analysis, not assumed.
+
+Contests therefore have two modes, chosen per config with `contest.mode` (decided 2026-11-06):
+
+| Mode | What it is | Used for |
+|---|---|---|
+| `physical` | Multi-tick fight with no payoff table. Each tick each organism holds or leaves using evolved, state-dependent weights. Whoever is still there eats. | All experiments (`default.json`) |
+| `matrix` | Textbook Hawk-Dove: one coin flip per organism against its `hawkishness` gene, payoff looked up from Maynard Smith's matrix (V/2, V/0, V or −C). This *does* hard-code the game. | Validation and control only (`validation_hawkdove.json`) |
+
+Why keep the matrix mode: theory gives an exact answer for it (Hawk share → V/C), so it proves that reproduction, mutation, selection and energy accounting work. It also gives the paper a baseline: "under the textbook rules our engine reproduces Maynard Smith; when contests become physical, the effective game becomes X under conditions Y". Earlier versions of this document claimed the matrix "emerges from contest rules"; that was not true of the code, since the contest rules were the matrix.
 
 **Guiding research question (exploratory, per the prof's feedback):**
 > What game-theoretic structures (Hawk-Dove, prisoner's dilemma, stag hunt, rock-paper-scissors cycles, etc.) emerge when organisms with evolvable behaviour and physical traits compete in a spatial resource world, and which environmental conditions (scarcity, clumping, density) determine which one appears?
@@ -138,17 +147,21 @@ These are starting guesses and all live in `SimConfig` (JSON). Tuning is a numbe
 ### World
 | Parameter | Value |
 |---|---|
-| Arena | 1000 × 1000 units, wrapping edges (continuous float positions) |
+| Arena | 2000 × 2000 units, wrapping edges (continuous float positions) |
 | Time | Fixed timestep, 1 tick = 1 unit |
 | Run length | 5,000 ticks |
-| Food spawn rate | 1.5 items/tick |
-| Food layout | 8 fixed patches (Gaussian σ = 50). Patch count 0 means uniform spawning (for comparison) |
-| Max food on map | 500 |
+| Food spawn rate | 6 items/tick (built-in default). `default.json` uses 3 since 2026-11-06 to keep the population around 300-400 with patch depletion and digestion on |
+| Food layout | 32 fixed patches (Gaussian σ = 50). Patch count 0 means uniform spawning (for comparison) |
+| Max food on map | 2,000 |
 | Food value V | 20 energy |
-| Starting population | 100 |
-| Hard population cap | 1,000 (safety only, so a bug cannot freeze batch runs) |
+| Starting population | 200 |
+| Hard population cap | 4,000 (safety only, so a bug cannot freeze batch runs) |
 
 Patchy food is deliberate: with uniform food, organisms can walk around each other and the Hawk-Dove dilemma never appears.
+
+**Patch depletion** (added 2026-11-06, toggle `food.depletion.enabled`; on in `default.json`, off in the built-in defaults so validation keeps fixed patches). Each patch produces `food.depletion.capacity` items (default 200, initial food included), then goes dormant for `food.depletion.respawnDelay` ticks (default 300) and reappears at a new uniformly random position with full capacity. Food already on the ground stays. Each active patch produces `spawnRate / patchCount` per tick on average, so dormant patches reduce total food inflow (a real shortage) rather than handing their share to the active ones. `food.depletion.staggerStart` (default on) starts each patch with a random supply in [1, capacity] so patches do not all run out together. With depletion off, runs reproduce the fixed-patch results exactly (same RNG draws).
+
+Changed 2026-11-06: the first version kept total inflow fixed and split it across active patches. That caused a feedback loop: patches started in sync, each exhaustion sped up the rest, all 32 died within ~200 ticks, and each respawned patch then got the full 6 food/tick (about 30× normal) and dumped its 200 food in ~33 ticks.
 
 ### Organism
 - Body radius fixed at 5 (size evolution is a later extension).
@@ -162,9 +175,11 @@ Patchy food is deliberate: with uniform food, organisms can walk around each oth
 | Sensing radius | 20-150 | 60 |
 | Speed (units/tick) | 0.5-4 | 2 |
 | Food-escalation probability (hawkishness) | 0-1 | random uniform |
-| Aggression probability (unprovoked attack) | 0-1 | 0, with a global toggle that is OFF for the MVP |
+| Aggression (preference for hunting organisms over food; predation toggle) | 0-1 | 0 |
+| Combat weights (predation only): bias, own energy, opponent energy, attacker, duration | each −4 to 4 | bias uniform random, others 0 |
+| Hold weights (physical contests only): bias, own energy, opponent energy, owner, duration | each −4 to 4 | bias uniform random, others 0 |
 
-Genes are continuous numbers (probabilities, not yes/no switches), so evolution is smooth. Clusters can be labelled "mostly Hawk" or "mostly Dove" during analysis.
+Genes are continuous numbers (probabilities, not yes/no switches), so evolution is smooth. Clusters can be labelled "mostly Hawk" or "mostly Dove" during analysis. Hawkishness is only used in matrix mode and the hold weights only in physical mode; in the other mode they are neither drawn nor mutated, so matrix-mode runs are bit-for-bit identical to runs from before physical mode existed.
 
 Mutation: at reproduction, each gene gets a Gaussian nudge with σ = 5% of its range, clamped to the range. Add a per-gene mutation probability later if needed.
 
@@ -198,22 +213,39 @@ The ratio of starvation deaths to killed deaths is a useful metric (scarcity-dri
 Each organism has three behaviours, mapped to the genome:
 1. **Movement:** head toward the nearest visible food, otherwise wander (small random heading change per tick).
 2. **Food contest:** escalate or back down when two organisms reach the same food (the Hawk-Dove decision).
-3. **Unprovoked aggression:** attack another organism with no food involved. Behind a global toggle and OFF for the MVP and for validation.
+3. **Predation** (`aggression.enabled`; on in `default.json` since 2026-11-10, off in the built-in defaults and for validation): hunt, attack, kill and eat another organism. See "Predation" below.
 
 Details:
 - **Eating requires enveloping the food** (changed 2026-11-02; was "claimed when within 8 units"). `eating.envelopFraction` sets how far the organism must cover the food: eat distance = body radius + food radius − 2 × food radius × fraction. 0 = bodies just touch (8 units), 0.5 = organism edge reaches the food's centre (5), 1 = food fully inside the organism (2, the default). Organisms stop on top of their target instead of overshooting.
+- **Digestion pause** (added 2026-11-06, `eating.digestTicks`; 10 in `default.json`, 0 = off in the built-in defaults and validation). After gaining energy from food (eating alone, a Dove-Dove share, or winning a contest), an organism ignores food for that many ticks and wanders instead. It cannot eat or be drawn into a food contest while digesting. A contest loser does not digest. This is handling time: it caps intake at V / digestTicks per tick (2 energy/tick at the defaults), so one organism can no longer strip a patch, and later arrivals get a share.
 - Because envelopment makes truly simultaneous arrival rare, a contest happens when one organism eats and another organism that is also heading for that food is within `eating.contestRange` (default 8, i.e. touching the food). `eating.contestRequiresTarget` can drop the "heading for it" condition.
-- **Contest** (two organisms reach the same food in the same tick), with fight cost **C = 30**:
+- **Contest, matrix mode** (`contest.mode: "matrix"`; two organisms reach the same food in the same tick), with fight cost **C = 30**:
   - Each organism rolls against its escalation probability to be Hawk or Dove for that contest.
   - Dove vs. Dove: each gets V/2.
   - Hawk vs. Dove: Hawk gets V, Dove gets 0.
   - Hawk vs. Hawk: coin flip picks the winner (gets V), and the loser pays C.
   - A loser who drops to ≤ 0 dies (cause: "killed").
   - MVP resolves pairs only. A third arrival keeps looking.
+- **Contest, physical mode** (`contest.mode: "physical"`, added 2026-11-06). Same trigger, but nobody eats yet. The organism that reached the food is the **owner**, the other the **intruder**. The food is reserved for the two of them. Each following tick, each one independently **holds** or **leaves**:
+  - both hold: each loses `damagePerTick × (own energy / opponent energy)^energyStrength` (defaults 2 and 1, so a healthier organism hits harder). Anyone at ≤ 0 energy dies (cause "killed"); the survivor eats.
+  - one leaves: the one still holding eats V; the leaver gets nothing and retreats (turns away, ignores food for `retreatTicks` = 5).
+  - both leave: nobody eats; the food stays.
+  - Fighters cannot move, eat elsewhere or reproduce, but still pay metabolism, so time spent fighting is a real cost. If one dies of anything else mid-fight, the other eats.
+  - **Decision rule:** P(hold) = sigmoid(bias + w_own·e_self + w_opp·e_opp + w_owner·role + w_dur·t), with energies divided by the reproduction threshold, role = +1 owner / −1 intruder, t = fight length / 10. The five weights are genes. Founders start unconditional (random bias, other weights 0), i.e. the same mixed strategies as the matrix mode; any dependence on energy, ownership or time has to evolve. Named strategies are not in the code: "Hawk" is a high bias, "Bourgeois" would be a large positive owner weight, "assessor" a positive own-energy and negative opponent-energy weight.
+  - **Logged payoff** per fight = energy change from start to end (food, damage, metabolism), or −start energy if it died. These are the entries of the empirical payoff matrix.
+- **Predation** (added 2026-11-10, replaces the old coin-flip attack; independent of the contest mode):
+  - **Who hunts:** the aggression gene a ∈ [0, 1] sets the preference between prey and food. An organism chases the nearest other organism in its sensing radius instead of the nearest food when `prey distance × (1 − a) < food distance × a` (with no food in sight, the sensing radius stands in for the food distance). So a = 0 never hunts, a = 0.5 goes for whichever is closer, a = 1 hunts anything in sight. No random draw. Direct kin (parent, children, siblings) are never hunted while `aggression.spareDirectKin` is on; this is a stand-in for the kin-recognition extension, without it a hunter's first victim is its own newborn. Organisms that are digesting, retreating, fleeing or already in a fight neither hunt nor get targeted mid-fight.
+  - **Attack:** once the hunter is within `aggression.range` (10) of its prey, a fight with no food starts and both are locked in place. Each tick, each side decides with its evolved **combat weights** whether to fight: P(fight) = sigmoid(bias + w_own·e_self + w_opp·e_opp + w_attacker·role + w_dur·t), same layout as the hold rule, role = +1 attacker / −1 defender.
+    - both fight: each loses `damagePerTick × (own energy / opponent energy)^energyStrength`; anyone at ≤ 0 dies.
+    - defender flees, attacker fights: the defender takes one hit on the way out, then runs straight away from the attacker for `fleeTicks` (10) at its own speed, ignoring food. Whether it gets away is decided by the two speed genes; the attacker can re-attack after `attackCooldown` (5) if it is still in range.
+    - attacker gives up: the attack ends with no damage.
+  - **Eating the kill:** whoever kills the other, attacker or defender, gains `killEnergyMultiplier × V` (2 × 20 = 40) and digests. Death cause is "killed".
+  - **Logged** per attack in the contest log (`kind` = `attack`, a = attacker, b = defender): fought / gave_up / fled, killer, duration, start energies, payoffs as full energy change, both aggression genes and both combat tendencies. The time series adds hunters, mean combat weights, and prey eaten / attacker eaten / escapes / abandoned.
+  - Nothing says "predator" or "prey": hunting only spreads if it pays. With aggression off, runs are bit-identical to before predation existed (no extra genes drawn or mutated).
 - **Processing order:** shuffle the organism order each tick using the seeded RNG, otherwise low-index organisms get a systematic advantage.
 - **Neighbour queries:** hide them behind one interface, `GetNeighbours(position, radius)`. Start with brute force. Later swap in a spatial hash grid with identical results (add a test that both return the same answers).
 
-**Validation target:** with V = 20 and C = 30 (C > V), the classic mixed-strategy ESS predicts a Hawk proportion of about V/C ≈ 0.67. Validation run: fixed Hawk/Dove mix, aggression OFF, no mutation on hawkishness. Compare the simulated equilibrium to V/C. This is the milestone that proves the sim is correct. Expect space, patches, and limited sensing to cause some deviation, and that deviation is itself a finding.
+**Validation target (matrix mode):** with V = 20 and C = 30 (C > V), the classic mixed-strategy ESS predicts a Hawk proportion of about V/C ≈ 0.67. Validation run: fixed Hawk/Dove mix, aggression OFF, no mutation on hawkishness, `contest.mode: "matrix"`. Compare the simulated equilibrium to V/C. This is the milestone that proves the sim is correct. Expect space, patches, and limited sensing to cause some deviation, and that deviation is itself a finding.
 
 **Energy sanity check:** food inflow is 1.5 × 20 = 30 energy/tick. At about 0.12/tick per organism that supports about 250 organisms before reproduction overhead, so expect a steady population of roughly 150-300. If it is wrong, tune only the food spawn rate first: raise it if the population goes extinct early, lower it if the population explodes to the cap. The first goal is a population that stabilizes without crashing, before looking at any strategy result.
 
@@ -232,7 +264,7 @@ Agree on these with the partner before anyone writes code against them.
 - mean and standard deviation of each gene
 - cumulative births, starvation deaths, killed deaths
 
-**Optional contest log** (behind a flag): one row per contest with tick, the two strategies, outcome, and payoffs. This is the raw material for the empirical payoff matrix.
+**Optional contest log** (behind a flag): one row per contest with tick, the two strategies, outcome, and payoffs. This is the raw material for the empirical payoff matrix. In physical mode there is one row per fight (`kind` = `fight`, a = owner, b = intruder) with `held`/`left` at the end, duration, both start energies and both organisms' fight tendency; the time series also logs the mean of each hold weight and owner/intruder/no-winner counts.
 
 **Other metrics to support:** time to fixation or coexistence, extinction rate across runs, robustness to invasion (seed 5% of a new strategy and see if it spreads), mean fitness (offspring per organism or energy per contest).
 
@@ -261,7 +293,7 @@ Run and verify each slice before starting the next. Until the viewer exists, dri
 Add in this order, each as a toggle, validating before enabling the next:
 1. **Evolving physical traits** (speed, sensing, body size). Every trait needs a cost and a benefit. Size makes fights asymmetric and breaks the clean Hawk-Dove theory, so validate before turning it on.
 2. **Diet as an evolvable trait** instead of hard-coded species: a continuous diet gene with a tradeoff (plant efficiency goes up as meat efficiency goes down), so herbivores and carnivores can emerge on their own. Hard-coded separate species is a last resort.
-3. **Unprovoked aggression as predation:** a winning attacker takes a fraction of the loser's energy. The loser dies if drained to 0. This is also what "cannibalism" is in this model, since everyone is the same species.
+3. **Unprovoked aggression as predation:** DONE 2026-11-10 (section 7, "Predation"), with a fixed meal of 2 × V per kill rather than a fraction of the loser's energy. This is also what "cannibalism" is in this model, since everyone is the same species. Still open: a diet tradeoff (extension 2), so that being good at hunting costs something at eating plants.
 4. **Kin recognition:** organisms refuse to attack others with a similar inherited "lineage tag" (not magical genome reading). Connects to kin selection (Hamilton's rule). Question: when does kin tolerance evolve, and does it stabilize populations against predation collapse?
 5. **Human-controlled organism** in the Godot viewer (should be nearly free if all organisms act through a common interface). For demos only. Do NOT use human-play data in the paper, since it would likely need a research ethics board review.
 6. Other possibilities: terrain, signalling, coalitions, an RL or LLM-driven agent as one more strategy.
@@ -291,9 +323,13 @@ Paper structure (recommended by the course): Introduction, Related Work, Backgro
 
 - Done: Godot .NET project created, VS Code integrated, .NET 8 SDK installed, `dotnet build` works, Git and GitHub set up and pushed (initial commit).
 - Done (2026-11-02): solution structure (Sim, Runner, Sim.Tests, Godot viewer), and a first untested pass at slices 1-6 plus an early Godot viewer. The viewer was pulled forward from slice 9 on purpose: seeing the sim makes bugs visible that a log never shows. It still only reads sim state.
-- Done (2026-11-10): MVP finishing touches. Spatial hash grid (slice 8; bit-identical runs to brute force, ~1.5x faster near 700 organisms, which is not yet a bottleneck), per-patch logging (`patches.csv`), per-organism snapshots (`organisms.csv`), patch column in `contests.csv`, `--set` config overrides, and the Python batch launcher (`experiments/scripts/run_batch.py`).
+- Done (2026-11-06, Chenkai_Branch): arena 2000×2000, patch depletion, digestion pause, and physical contest mode (see sections 2 and 7). Matrix mode verified bit-identical to before.
+- First physical-mode observation (3 seeds × 10,000 ticks, default.json, second half of each run; exploratory, not a result yet): fights last ~3 ticks, someone dies in 13-18% of them, the higher-energy side wins ~60%, and the mean hold probability rises from ~0.5 to 0.77-0.87. Own-energy weights went positive in all three seeds (fight when healthy). In two seeds the owner weight went negative and intruders won ~58% of fights with much better payoffs (+5 vs +0.3 to +1.0), the opposite of Bourgeois. Needs many seeds and an explanation before it goes in the paper (one candidate: the owner is whoever happened to be closest, which may correlate with something else).
+- Done (2026-11-10, main): MVP finishing touches. Spatial hash grid (slice 8; bit-identical runs to brute force, ~1.5x faster near 700 organisms, which is not yet a bottleneck), per-patch logging (`patches.csv`), per-organism snapshots (`organisms.csv`), patch column in `contests.csv`, `--set` config overrides, and the Python batch launcher (`experiments/scripts/run_batch.py`).
 - **Validation passed (slice 7, 2026-11-10).** Pure Hawks/Doves, all mutation off, 20 seeds per condition, 20,000 ticks, hawk share averaged over ticks 10k-20k: uniform food 0.665 ± 0.018, 8 patches 0.675 ± 0.020 (95% CI), vs V/C = 0.667. Starting from 10% or 90% hawks also converges to 0.66-0.71, so V/C is an attractor, not drift. Unlike Killingback & Doebeli (1996), space did not lower the hawk share here; patches are slightly (not significantly) higher. Worth discussing in the paper (continuous space with movement vs. a lattice).
 - Agreed roadmap (2026-11-10): physical traits that change the game's parameters (V, C, win odds), each with a cost. Commit to body size (asymmetric contests), then diet (herbivore/carnivore, predation); armour and weapons optional. No free-form morphology or neural-network brains (not classifiable as strategies). Freeze features for the last two weeks before the paper.
-- Next: body size. Possibly rework how fights resolve first.
+- Done (2026-11-10, Chenkai_Branch): predation (section 7). First observation (3 seeds × 10,000 ticks, default.json, second half; exploratory): the population settles lower (~190 vs ~250 without predation), but aggression stays low (mean 0.06-0.08) because attacking does not pay on average: only 7-10% of attacks end with the prey eaten, 5-7% end with the *attacker* eaten, and the mean attacker payoff is slightly negative (−0.4 to −0.9 energy). The stronger side wins every fight to the death. Meanwhile the prey side responds: fight-back probability rises from ~0.5 to 0.7-0.8, speed from 2.0 to 2.9-3.4 and sensing from 60 to 94-118, far more than without predation. So a small minority of opportunistic hunters persists and drives an arms race in everyone else. Whether a real predator niche can evolve (higher kill reward? diet tradeoff? size?) is an open experiment.
+- Merged (2026-11-13, merge-chenkai): Chenkai_Branch and main combined. Per-patch logging now follows patches as they deplete and respawn: a patch keeps its index, events are attributed to active patches at their current position only, and `patches.csv` gains `active`, `remaining`, physical-fight outcome and fight-tendency columns. `organisms.csv` gains hold/combat weights and fight/foraging state. The grid stays bit-identical to brute force with depletion, physical contests and predation all on (tested).
+- Next: multi-seed physical and predation runs with the contest log (batch launcher), and an empirical payoff matrix from them. Then body size: physical mode already resolves fights from energy, so size should enter through damage and win odds there.
 - Partner: the early proposal can be written the day of the deadline from sections 2, 6, and 10.
 - Open questions: renderer choice, who owns which experiments, exact headline experiments, branch workflow with the partner.

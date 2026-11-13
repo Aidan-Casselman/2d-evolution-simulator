@@ -1,6 +1,6 @@
 # 2D Evolution Simulator
 
-Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food (Hawk-Dove emerges from V and C), reproduce asexually with mutation, and die by starvation or fights. Design and decisions: [docs/decisions.md](docs/decisions.md).
+Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food in physical fights whose game structure is measured rather than assumed (a textbook Hawk-Dove mode is kept for validation), reproduce asexually with mutation, and die by starvation or fights. Design and decisions: [docs/decisions.md](docs/decisions.md).
 
 ## Layout
 
@@ -29,8 +29,8 @@ dotnet run --project src/Runner -c Release -- experiments/configs/default.json
 Options: `--seed N`, `--ticks N`, `--out DIR`, `--set section.key=value` (repeatable, any config value, e.g. `--set food.spawnRate=2 --set genes.hawkishnessInit=Binary`), `--contest-log`, `--quiet`. Output goes to `results/<config name>/seed_<seed>/`:
 
 - `timeseries.csv`: one row every `logging.interval` ticks (population, food, mean/sd of each gene, cumulative births and deaths by cause, contest counts)
-- `patches.csv`: the same every interval, split per food patch, plus patch `-1` for everything outside all patches (`logging.patchLog`, on by default). An organism or event belongs to the nearest patch centre within `logging.patchRadius` (100).
-- `organisms.csv`: every living organism (position, energy, lineage, genes, patch) every `logging.snapshotInterval` ticks (500; 0 = off). For trait scatter plots and lineages.
+- `patches.csv`: the same every interval, split per food patch, plus patch `-1` for everything outside all patches (`logging.patchLog`, on by default). An organism or event belongs to the nearest *active* patch, at its current position, within `logging.patchRadius` (100). With depletion on, a patch keeps its index when it respawns elsewhere (so its `x`/`y` change), and `active`/`remaining` show its state; dormant patches attract nothing.
+- `organisms.csv`: every living organism (position, energy, lineage, genes including hold/combat weights, patch, fight/foraging state) every `logging.snapshotInterval` ticks (500; 0 = off). For trait scatter plots and lineages.
 - `contests.csv`: one row per contest, including its patch (only with `logging.contestLog` or `--contest-log`)
 - `config.original.json`, `config.resolved.json`: the exact config used (overrides included), so the run can be regenerated
 - `summary.json`: final numbers, plus the V/C ESS prediction
@@ -72,7 +72,7 @@ Open the project in Godot 4 (.NET), build, and press Play. It loads `experiments
 | Wheel, right or middle drag, WASD | Zoom, pan |
 | F | Fit arena to window |
 
-Organisms are coloured blue (dove) to red (hawk) by their hawkishness gene. Expanding rings mark contests: red Hawk-Hawk, orange Hawk-Dove, cyan Dove-Dove. The selected organism shows its sensing radius, its eat radius, and a line to its target food.
+Organisms are coloured blue to red by how likely they are to fight: hawkishness in matrix mode, P(hold) at the start of an even fight in physical mode. Expanding rings mark contests: in matrix mode red Hawk-Hawk, orange Hawk-Dove, cyan Dove-Dove; in physical mode a pulsing ring marks a fight in progress, and when it ends red means someone died, orange one left, cyan both left. The selected organism shows its sensing radius, its eat radius, and a line to its target food.
 
 ## Configs
 
@@ -82,5 +82,7 @@ Notable knobs beyond the decisions doc:
 
 - `eating.envelopFraction`: how far an organism must cover food before eating it. 0 = touching, 0.5 = edge reaches the food's centre, 1 = fully enveloped (default).
 - `eating.contestRange`, `eating.contestRequiresTarget`: who counts as "also at the food" when someone eats it.
+- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, aggressive genomes get a magenta outline and attacks a magenta ring and line.
+- `contest.mode`: `physical` (default.json: multi-tick fights, evolved hold-or-leave weights, no payoff table) or `matrix` (textbook Hawk-Dove, for validation; the built-in default). Physical-mode tuning lives in `contest.physical` and the weight range in `genes.holdWeights`.
 - `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
 - `genes.<gene>.mutate`: turn mutation off per gene.

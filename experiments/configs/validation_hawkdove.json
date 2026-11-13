@@ -2,13 +2,14 @@
   "seed": 1,
   "ticks": 20000,
   "genes": {
-    "sensingRadius": { "min": 20, "max": 150, "initial": 60, "mutate": false },
-    "speed": { "min": 0.5, "max": 4, "initial": 2, "mutate": false },
-    "hawkishness": { "min": 0, "max": 1, "initial": 0.5, "mutate": false },
-    "hawkishnessInit": "Binary",
-    "initialHawkFraction": 0.5,
-    "aggression": { "min": 0, "max": 1, "initial": 0, "mutate": false }
+	"sensingRadius": { "min": 20, "max": 150, "initial": 60, "mutate": false },
+	"speed": { "min": 0.5, "max": 4, "initial": 2, "mutate": false },
+	"hawkishness": { "min": 0, "max": 1, "initial": 0.5, "mutate": false },
+	"hawkishnessInit": "Binary",
+	"initialHawkFraction": 0.5,
+	"aggression": { "min": 0, "max": 1, "initial": 0, "mutate": false }
   },
+  "contest": { "mode": "matrix" },
   "aggression": { "enabled": false },
   "logging": { "interval": 10, "contestLog": true }
 }

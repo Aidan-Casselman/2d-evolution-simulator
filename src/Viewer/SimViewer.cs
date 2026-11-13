@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
 using EvolutionSim.Sim.Logging;
+using EvolutionSim.Sim.Strategies;
 using Godot;
 
 namespace EvolutionSim.Viewer;
@@ -64,8 +66,8 @@ public partial class SimViewer : Node2D
         AddChild(layer);
 
         _hud = new Label { Position = new Vector2(12, 10), MouseFilter = Control.MouseFilterEnum.Ignore };
-        _hud.AddThemeFontSizeOverride("font_size", 14);
-        _hud.AddThemeConstantOverride("outline_size", 5);
+        _hud.AddThemeFontSizeOverride("font_size", 12);
+        _hud.AddThemeConstantOverride("outline_size", 4);
         _hud.AddThemeColorOverride("font_outline_color", Colors.Black);
         layer.AddChild(_hud);
 
@@ -109,8 +111,8 @@ public partial class SimViewer : Node2D
         _flashes.Clear();
         _selectedId = -1;
         _tickAccumulator = 0;
-        _graph.Configure(_config.Contest.FightCost > 0 ? Math.Min(1.0, _config.Food.Value / _config.Contest.FightCost) : 1.0);
-        _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).Hawkishness.Mean);
+        _graph.Configure(Physical ? double.NaN : EssPrediction(), Physical ? "hold" : "hawk");
+        _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).FightTendency.Mean);
         QueueRedraw();
     }
 
@@ -143,8 +145,16 @@ public partial class SimViewer : Node2D
         _flashes.AddRange(_world.ContestsThisTick);
         _flashes.RemoveAll(f => _world.Tick - f.Tick > FlashTicks);
         if (_world.Tick % GraphSampleInterval == 0 || _world.IsExtinct)
-            _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).Hawkishness.Mean);
+            _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).FightTendency.Mean);
     }
+
+    private static readonly Color AttackColor = new(1, 0.2f, 1);
+
+    private bool Physical => _config.Contest.Mode == ContestMode.Physical;
+    private bool Predation => _config.Aggression.Enabled;
+
+    private double EssPrediction() =>
+        _config.Contest.FightCost > 0 ? Math.Min(1.0, _config.Food.Value / _config.Contest.FightCost) : 1.0;
 
     // ---------------------------------------------------------------- drawing
 
@@ -163,11 +173,18 @@ public partial class SimViewer : Node2D
         {
             float sigma = (float)cfg.Food.PatchSigma;
             float statsRadius = (float)cfg.Logging.PatchRadius;
+            var depletion = cfg.Food.Depletion;
             for (int i = 0; i < _world.FoodPatches.Count; i++)
             {
-                var centre = ToV(_world.FoodPatches[i]);
-                DrawCircle(centre, sigma * 2, PatchColor);
-                DrawCircle(centre, sigma, PatchColor);
+                var patch = _world.FoodPatches[i];
+                if (!patch.Active) continue;
+                var centre = ToV(patch.Position);
+                var color = PatchColor;
+                // Fade as the patch runs out (never fully invisible while still active).
+                if (depletion.Enabled)
+                    color.A *= 0.25f + 0.75f * patch.Remaining / (float)depletion.Capacity;
+                DrawCircle(centre, sigma * 2, color);
+                DrawCircle(centre, sigma, color);
                 // Boundary used for patches.csv attribution; outside every ring counts as patch -1.
                 DrawArc(centre, statsRadius, 0, Mathf.Tau, 64, PatchLabelColor, 1f);
                 DrawString(ThemeDB.FallbackFont, centre + new Vector2(-8, -statsRadius - 6), i.ToString(),
@@ -182,20 +199,42 @@ public partial class SimViewer : Node2D
         foreach (var organism in _world.Organisms)
         {
             var pos = ToV(organism.Position);
-            var color = DoveColor.Lerp(HawkColor, (float)organism.Genome.Hawkishness);
+            var color = DoveColor.Lerp(HawkColor, (float)Behaviour.FightTendency(_config, organism.Genome));
             if (_showSensing)
                 DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 48, new Color(color, 0.18f));
             DrawCircle(pos, bodyRadius, color);
+            if (Predation && organism.Genome.Aggression > 0.02)
+            {
+                // Hunters: magenta outline, thicker and more opaque the more aggressive the genome.
+                float a = (float)organism.Genome.Aggression;
+                DrawArc(pos, bodyRadius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, 0.35f + 0.65f * a), 1f + 2.5f * a);
+            }
             var heading = new Vector2(Mathf.Cos((float)organism.Heading), Mathf.Sin((float)organism.Heading));
             DrawLine(pos, pos + heading * bodyRadius * 1.6f, new Color(1, 1, 1, 0.7f), 1f);
             if (organism.Id == _selectedId) selected = organism;
+        }
+
+        // Fights in progress: a pulsing ring, red on a contested food, magenta around an attack.
+        foreach (var fight in _world.Fights)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(_world.Tick * 0.8f);
+            bool attack = fight.Kind == FightKind.Attack;
+            var ringColor = attack ? AttackColor : new Color(1, 0.25f, 0.2f);
+            DrawArc(ToV(fight.Position), bodyRadius * 2.2f, 0, Mathf.Tau, 24, new Color(ringColor, 0.5f + 0.5f * pulse), 2f);
+            if (attack)
+            {
+                // Shortest wrapped path from attacker to defender.
+                var delta = _world.Space.Delta(fight.Owner.Position, fight.Intruder.Position);
+                var from = ToV(fight.Owner.Position);
+                DrawLine(from, from + new Vector2((float)delta.X, (float)delta.Y), new Color(AttackColor, 0.8f), 1.5f);
+            }
         }
 
         foreach (var flash in _flashes)
         {
             float age = (_world.Tick - flash.Tick) / (float)FlashTicks;
             bool hawkHawk = flash.AEscalated && flash.BEscalated;
-            var color = flash.Kind == ContestKind.Attack ? new Color(1, 0.2f, 1)
+            var color = flash.Kind == ContestKind.Attack ? AttackColor
                 : hawkHawk ? new Color(1, 0.25f, 0.2f)
                 : flash.AEscalated || flash.BEscalated ? new Color(1, 0.65f, 0.2f)
                 : new Color(0.5f, 0.85f, 1);
@@ -215,6 +254,17 @@ public partial class SimViewer : Node2D
         DrawArc(pos, bodyRadius + 4, 0, Mathf.Tau, 32, SelectColor, 2f);
         DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 64, new Color(SelectColor, 0.5f), 1f);
         DrawArc(pos, (float)_world.Config.EatDistance, 0, Mathf.Tau, 24, new Color(SelectColor, 0.8f), 1f);
+
+        if (organism.TargetPreyId >= 0)
+        {
+            foreach (var prey in _world.Organisms)
+            {
+                if (prey.Id != organism.TargetPreyId) continue;
+                var toPrey = _world.Space.Delta(organism.Position, prey.Position);
+                DrawLine(pos, pos + new Vector2((float)toPrey.X, (float)toPrey.Y), AttackColor, 1.5f);
+                break;
+            }
+        }
 
         if (organism.TargetFoodId < 0) return;
         foreach (var food in _world.Food)
@@ -243,15 +293,38 @@ public partial class SimViewer : Node2D
             _paused ? "   [PAUSED]" : "", _world.IsExtinct ? "   [EXTINCT]" : ""));
         sb.AppendLine(string.Format(ic, "population {0}   food {1}   max gen {2}   mean energy {3:F1}",
             p.Population, p.FoodCount, p.MaxGeneration, p.MeanEnergy));
-        sb.AppendLine(string.Format(ic, "hawkishness {0:F3} ± {1:F3}   (ESS V/C = {2:F3})",
-            p.Hawkishness.Mean, p.Hawkishness.StdDev,
-            _config.Contest.FightCost > 0 ? Math.Min(1.0, _config.Food.Value / _config.Contest.FightCost) : 1.0));
-        sb.AppendLine(string.Format(ic, "speed {0:F2} ± {1:F2}   sensing {2:F1} ± {3:F1}   aggression {4:F3}",
-            p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev, p.Aggression.Mean));
+        if (Physical)
+        {
+            sb.AppendLine(string.Format(ic, "contest mode PHYSICAL   P(hold) {0:F3} ± {1:F3}   (no payoff table, no prediction)",
+                p.FightTendency.Mean, p.FightTendency.StdDev));
+            sb.AppendLine(string.Format(ic, "mean weights: bias {0}  own energy {1}  opp energy {2}  owner {3}  duration {4}",
+                TextFormat.Signed(p.HoldBias.Mean), TextFormat.Signed(p.HoldOwnEnergy.Mean), TextFormat.Signed(p.HoldOpponentEnergy.Mean), TextFormat.Signed(p.HoldOwner.Mean), TextFormat.Signed(p.HoldDuration.Mean)));
+        }
+        else
+        {
+            sb.AppendLine(string.Format(ic, "contest mode MATRIX   hawkishness {0:F3} ± {1:F3}   (ESS V/C = {2:F3})",
+                p.Hawkishness.Mean, p.Hawkishness.StdDev, EssPrediction()));
+        }
+        sb.AppendLine(string.Format(ic, "speed {0:F2} ± {1:F2}   sensing {2:F1} ± {3:F1}",
+            p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev));
+        if (Predation)
+        {
+            sb.AppendLine(string.Format(ic, "predation ON   aggression {0:F3} ± {1:F3}   hunting now {2}   P(fight back) {3:F3} ± {4:F3}",
+                p.Aggression.Mean, p.Aggression.StdDev, p.Hunters, p.CombatTendency.Mean, p.CombatTendency.StdDev));
+            sb.AppendLine(string.Format(ic, "attacks {0}   prey eaten {1}   attacker eaten {2}   escaped {3}   abandoned {4}",
+                s.Attacks, s.PredationKills, s.DefenderKills, s.Escapes, s.AttacksAbandoned));
+        }
         sb.AppendLine(string.Format(ic, "births {0}   starved {1}   killed {2}   eaten {3}",
             s.Births, s.StarvationDeaths, s.KilledDeaths, s.FoodEaten));
-        sb.AppendLine(string.Format(ic, "contests {0}   HH {1}   HD {2}   DD {3}   attacks {4}",
-            s.FoodContests, s.HawkHawk, s.HawkDove, s.DoveDove, s.Attacks));
+        if (_config.Food.Depletion.Enabled && _world.FoodPatches.Count > 0)
+            sb.AppendLine(string.Format(ic, "patches active {0}/{1}   exhausted so far {2}",
+                _world.FoodPatches.Count(fp => fp.Active), _world.FoodPatches.Count, s.PatchesExhausted));
+        if (Physical)
+            sb.AppendLine(string.Format(ic, "food fights {0} (now {1})   owner won {2}   intruder won {3}   nobody {4}",
+                s.FoodContests, _world.Fights.Count(f => f.Kind == FightKind.Food), s.OwnerWins, s.IntruderWins, s.NoWinner));
+        else
+            sb.AppendLine(string.Format(ic, "contests {0}   HH {1}   HD {2}   DD {3}",
+                s.FoodContests, s.HawkHawk, s.HawkDove, s.DoveDove));
 
         Organism? selected = null;
         foreach (var o in _world.Organisms)
@@ -269,11 +342,40 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}",
                 selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount));
             int patch = _world.PatchIndexOf(selected.Position);
-            sb.AppendLine(string.Format(ic, "energy {0:F1}   target {1}   patch {2}",
-                selected.Energy, selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering",
-                patch >= 0 ? patch.ToString(ic) : "outside"));
-            sb.AppendLine(string.Format(ic, "sensing {0:F1}  speed {1:F2}  hawk {2:F3}  aggr {3:F3}",
-                g.SensingRadius, g.Speed, g.Hawkishness, g.Aggression));
+            sb.AppendLine(string.Format(ic, "energy {0:F1}   patch {1}   target {2}",
+                selected.Energy,
+                patch >= 0 ? patch.ToString(ic) : "outside",
+                selected.Fight is { } fight
+                    ? string.Format(ic, "{0} #{1}{2} ({3} ticks, {4} exchanges)",
+                        fight.Kind == FightKind.Attack ? (fight.Owner == selected ? "ATTACKING" : "ATTACKED BY") : "FIGHTING",
+                        fight.Opponent(selected).Id,
+                        fight.Kind == FightKind.Attack ? "" : fight.Owner == selected ? " as owner" : " as intruder",
+                        _world.Tick - fight.StartTick, fight.Exchanges)
+                : selected.IsFleeing(_world.Tick) ? string.Format(ic, "FLEEING ({0} ticks)", selected.FleeEndTick - _world.Tick)
+                : selected.TargetPreyId >= 0 ? "HUNTING #" + selected.TargetPreyId
+                : selected.IsRetreating(_world.Tick) ? string.Format(ic, "retreating ({0} ticks)", selected.RetreatEndTick - _world.Tick)
+                : selected.IsDigesting(_world.Tick) ? string.Format(ic, "digesting ({0} ticks)", selected.DigestEndTick - _world.Tick)
+                : selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering"));
+            if (Physical)
+            {
+                var w = g.Hold;
+                sb.AppendLine(string.Format(ic, "sensing {0:F1}  speed {1:F2}  P(hold) {2:F3}  aggr {3:F3}",
+                    g.SensingRadius, g.Speed, Behaviour.FightTendency(_config, g), g.Aggression));
+                sb.AppendLine(string.Format(ic, "weights: bias {0}  own {1}  opp {2}  owner {3}  duration {4}",
+                    TextFormat.Signed(w.Bias), TextFormat.Signed(w.OwnEnergy), TextFormat.Signed(w.OpponentEnergy), TextFormat.Signed(w.Owner), TextFormat.Signed(w.Duration)));
+            }
+            else
+            {
+                sb.AppendLine(string.Format(ic, "sensing {0:F1}  speed {1:F2}  hawk {2:F3}  aggr {3:F3}",
+                    g.SensingRadius, g.Speed, g.Hawkishness, g.Aggression));
+            }
+            if (Predation)
+            {
+                var c = g.Combat;
+                sb.AppendLine(string.Format(ic, "P(fight back) {0:F3}   combat weights: bias {1}  own {2}  opp {3}  attacker {4}  duration {5}",
+                    Behaviour.CombatTendency(g), TextFormat.Signed(c.Bias), TextFormat.Signed(c.OwnEnergy),
+                    TextFormat.Signed(c.OpponentEnergy), TextFormat.Signed(c.Owner), TextFormat.Signed(c.Duration)));
+            }
         }
 
         if (_showHelp)
@@ -282,7 +384,11 @@ public partial class SimViewer : Node2D
             sb.AppendLine("Space pause   .  step   +/- speed   R reset   N next seed");
             sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph");
             sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help");
-            sb.AppendLine("Colour: blue = dove, red = hawk.  Rings: contests (red HH, orange HD, cyan DD)");
+            sb.AppendLine(Physical
+                ? "Colour: blue = tends to leave, red = tends to hold.  Pulsing ring: fight in progress.\nRings when it ends: red someone died, orange one left, cyan both left"
+                : "Colour: blue = dove, red = hawk.  Rings: contests (red HH, orange HD, cyan DD)");
+            if (Predation)
+                sb.AppendLine("Magenta outline = aggressive genome (thicker = more).  Magenta ring and line = attack in progress");
         }
         return sb.ToString();
     }
