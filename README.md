@@ -1,6 +1,6 @@
 # 2D Evolution Simulator
 
-Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food in physical fights whose game structure is measured rather than assumed (a textbook Hawk-Dove mode is kept for validation), reproduce asexually with mutation, and die by starvation or fights. Design and decisions: [docs/decisions.md](docs/decisions.md).
+Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food in physical fights whose game structure is measured rather than assumed (a textbook Hawk-Dove mode is kept for validation), hunt and eat each other (predation, evolved through an aggression gene), reproduce asexually with mutation, and die by starvation, food fights or predation. Design and decisions: [docs/decisions.md](docs/decisions.md).
 
 ## Layout
 
@@ -40,18 +40,20 @@ Options: `--seed N`, `--ticks N`, `--out DIR`, `--set section.key=value` (repeat
 [experiments/scripts/run_batch.py](experiments/scripts/run_batch.py) builds the Runner once, then runs every (condition, seed) in parallel. It uses only the Python standard library.
 
 ```
-python experiments/scripts/run_batch.py experiments/configs/default.json --name scarcity_clumping --seeds 1-30 --sweep food.patchCount=0,8 --sweep food.spawnRate=1.0,1.5,2.0
+python experiments/scripts/run_batch.py experiments/configs/default.json --name scarcity_clumping --seeds 1-30 --sweep food.patchCount=0,32 --sweep food.spawnRate=2,3,4
 ```
 
 - `--sweep key=v1,v2,...` (repeatable): every combination becomes a condition. `--set key=value` applies to all runs.
 - Output: `results/<name>/<condition>/seed_<n>/`, plus `batch_summary.csv` (one row per run, every `summary.json` field and the sweep values) and `batch.json` (command, git commit, seeds, conditions).
 - Re-running the same command skips runs that already have a `summary.json`, so an interrupted batch resumes. `--force` redoes them. `--jobs N` limits parallelism (default: all cores).
 
-Validation (pure Hawks and Doves, no mutation; compare the hawk share to V/C ≈ 0.667):
+Validation (matrix mode, pure Hawks and Doves, no mutation; compare the hawk share to V/C ≈ 0.667):
 
 ```
-python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.json --name validation --seeds 1-20 --sweep food.patchCount=0,8
+python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.json --name validation --seeds 1-20 --sweep food.patchCount=0,32
 ```
+
+The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) was measured in the original 1000×1000 world with 8 patches. The config now inherits the 2000×2000 defaults; add `--set world.width=1000 --set world.height=1000 --set food.patchCount=8 --set food.spawnRate=1.5 --set food.maxFood=500 --set food.initialFood=200 --set organism.initialPopulation=100 --set organism.maxPopulation=1000` to reproduce it exactly.
 
 ## Neighbour lookups
 
@@ -69,11 +71,11 @@ Open the project in Godot 4 (.NET), build, and press Play. It loads `experiments
 | R / N | Reset with the same seed / next seed |
 | Left click / Esc | Select an organism / deselect |
 | V / P / G / H | Toggle sensing circles / food patches / graph / help |
-| K | Toggle combat visuals: damage flashes, and with predation on, red chase lines (hunter to prey, lingering after an attack), red X on kills and hunter outlines |
+| K | Toggle combat visuals: damage flashes, death markers, and with predation on, red chase lines (hunter to prey, lingering after an attack) and hunter outlines |
 | Wheel, right or middle drag, WASD | Zoom, pan |
 | F | Fit arena to window |
 
-Organisms are coloured blue to red by how likely they are to fight: hawkishness in matrix mode, P(hold) at the start of an even fight in physical mode. Expanding rings mark contests: in matrix mode red Hawk-Hawk, orange Hawk-Dove, cyan Dove-Dove; in physical mode a pulsing ring marks a fight in progress, and when it ends red means someone died, orange one left, cyan both left. The selected organism shows its sensing radius, its eat radius, and a line to its target food.
+Organisms are coloured blue to red by how likely they are to fight: hawkishness in matrix mode, P(hold) at the start of an even fight in physical mode. Expanding rings mark contests: in matrix mode orange Hawk-Hawk, yellow Hawk-Dove, cyan Dove-Dove; in physical mode a pulsing orange ring marks a food fight in progress, and when it ends orange means someone died, yellow one left, cyan both left. An organism that takes damage flashes white with a red rim. Every death leaves an X for about a second: red = eaten by a hunter, red inside a ring = hunter killed by its prey, orange = food fight, small grey = starvation. The selected organism shows its sensing radius, its eat radius, and a line to its target food (or prey).
 
 ## Configs
 
@@ -81,9 +83,12 @@ Any key left out of a config JSON keeps its default from `SimConfig.cs`, includi
 
 Notable knobs beyond the decisions doc:
 
+- World scale: the built-in defaults are a 2000×2000 arena with 32 patches and `food.spawnRate` 6 (4× the original 1000×1000 area and food, same density), and 200 starting organisms (originally 100). default.json lowers `food.spawnRate` to 3 because depletion and digestion are on.
+- `food.depletion`: patches yield `capacity` items, go dormant for `respawnDelay` ticks, then reappear somewhere random (`staggerStart` desynchronises them). On in default.json.
+- `eating.digestTicks`: after eating, an organism ignores food for this many ticks (0 = off; 10 in default.json).
 - `eating.envelopFraction`: how far an organism must cover food before eating it. 0 = touching, 0.5 = edge reaches the food's centre, 1 = fully enveloped (default).
 - `eating.contestRange`, `eating.contestRequiresTarget`: who counts as "also at the food" when someone eats it.
-- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, pure red is reserved for predation: a red line from hunter to prey (lingers through chases), a red X where a kill happened, and a thin red outline on genomes with aggression >= 0.2. Any organism that takes damage flashes. Food fights are orange.
+- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, pure red is reserved for predation: a red line from hunter to prey (lingers through chases), red death markers, and a thin red outline on genomes with aggression >= 0.2.
 - `contest.mode`: `physical` (default.json: multi-tick fights, evolved hold-or-leave weights, no payoff table) or `matrix` (textbook Hawk-Dove, for validation; the built-in default). Physical-mode tuning lives in `contest.physical` and the weight range in `genes.holdWeights`.
 - `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
 - `genes.<gene>.mutate`: turn mutation off per gene.
