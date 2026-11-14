@@ -1,10 +1,23 @@
 namespace EvolutionSim.Sim.Core;
 
+/// <summary>
+/// Every way an organism can die. Everything except Starvation counts as "killed" in the totals
+/// (WorldStats.KilledDeaths), so the starvation/killed ratio stays available.
+/// </summary>
 public enum DeathCause
 {
+    /// <summary>Energy ran out from metabolism (also possible while locked in a fight).</summary>
     Starvation,
-    Killed,
+    /// <summary>Died fighting over food: a lost Hawk-Hawk contest (matrix) or damage in a physical food fight.</summary>
+    FoodFight,
+    /// <summary>Prey killed by a hunter, in an exchange or by the parting hit while fleeing.</summary>
+    Predated,
+    /// <summary>Hunter killed by the organism it attacked.</summary>
+    KilledByPrey,
 }
+
+/// <summary>One death, for viewers and analysis. Position is where the organism died.</summary>
+public readonly record struct DeathRecord(int Tick, int OrganismId, Vec2 Position, DeathCause Cause);
 
 public sealed class Organism
 {
@@ -70,6 +83,25 @@ public sealed class Organism
     /// <summary>Parent, child or sibling (shared parent). Founders (parent id 0) are unrelated.</summary>
     public bool IsDirectKin(Organism other) =>
         other.ParentId == Id || ParentId == other.Id || (ParentId != 0 && ParentId == other.ParentId);
+
+    /// <summary>Tick this organism last took damage (fights, attacks, a lost Hawk-Hawk contest), or -1. Viewer feedback only.</summary>
+    public int LastDamageTick { get; private set; } = -1;
+
+    /// <summary>Amount of that most recent hit. Viewer feedback only.</summary>
+    public double LastDamage { get; private set; }
+
+    /// <summary>Lose energy to a hit and remember it. Same arithmetic as subtracting directly; no RNG, no feedback into the sim.</summary>
+    internal void TakeDamage(double amount, int tick)
+    {
+        Energy -= amount;
+        MarkDamaged(amount, tick);
+    }
+
+    internal void MarkDamaged(double amount, int tick)
+    {
+        LastDamage = amount;
+        LastDamageTick = tick;
+    }
 
     // One food interaction per organism per tick.
     internal int LastFoodActionTick = -1;

@@ -73,14 +73,14 @@ internal static class Aggression
         if (attackerFights && defenderFights)
         {
             double aEnergy = attacker.Energy, dEnergy = defender.Energy;
-            defender.Energy -= PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, aEnergy, dEnergy);
-            attacker.Energy -= PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, dEnergy, aEnergy);
+            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, aEnergy, dEnergy), world.Tick);
+            attacker.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, dEnergy, aEnergy), world.Tick);
             fight.Exchanges++;
             world.Stats.FightExchanges++;
 
             bool aDead = attacker.Energy <= 0, dDead = defender.Energy <= 0;
-            if (aDead) world.Kill(attacker, DeathCause.Killed);
-            if (dDead) world.Kill(defender, DeathCause.Killed);
+            if (aDead) world.Kill(attacker, DeathCause.KilledByPrey);
+            if (dDead) world.Kill(defender, DeathCause.Predated);
             if (!aDead && !dDead) return; // fight goes on
 
             Finish(world, fight, aDead && dDead ? null : aDead ? defender : attacker, true, true);
@@ -90,10 +90,10 @@ internal static class Aggression
         if (attackerFights)
         {
             // The defender turns to run and takes one hit on the way out.
-            defender.Energy -= PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker.Energy, defender.Energy);
+            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker.Energy, defender.Energy), world.Tick);
             if (defender.Energy <= 0)
             {
-                world.Kill(defender, DeathCause.Killed);
+                world.Kill(defender, DeathCause.Predated); // parting hit while fleeing
                 Finish(world, fight, attacker, true, false);
                 return;
             }

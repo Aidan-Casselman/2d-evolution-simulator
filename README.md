@@ -28,7 +28,7 @@ dotnet run --project src/Runner -c Release -- experiments/configs/default.json
 
 Options: `--seed N`, `--ticks N`, `--out DIR`, `--set section.key=value` (repeatable, any config value, e.g. `--set food.spawnRate=2 --set genes.hawkishnessInit=Binary`), `--contest-log`, `--quiet`. Output goes to `results/<config name>/seed_<seed>/`:
 
-- `timeseries.csv`: one row every `logging.interval` ticks (population, food, mean/sd of each gene, cumulative births and deaths by cause, contest counts)
+- `timeseries.csv`: one row every `logging.interval` ticks (population, food, mean/sd of each gene, cumulative births and deaths by cause, contest counts). Deaths: `starvation_deaths`, and `killed_deaths` = `food_fight_deaths` + `predated_deaths` (eaten by a hunter) + `killed_by_prey_deaths` (hunter killed by the organism it attacked); `patches.csv` and `summary.json` have the same split
 - `patches.csv`: the same every interval, split per food patch, plus patch `-1` for everything outside all patches (`logging.patchLog`, on by default). An organism or event belongs to the nearest *active* patch, at its current position, within `logging.patchRadius` (100). With depletion on, a patch keeps its index when it respawns elsewhere (so its `x`/`y` change), and `active`/`remaining` show its state; dormant patches attract nothing.
 - `organisms.csv`: every living organism (position, energy, lineage, genes including hold/combat weights, patch, fight/foraging state) every `logging.snapshotInterval` ticks (500; 0 = off). For trait scatter plots and lineages.
 - `contests.csv`: one row per contest, including its patch (only with `logging.contestLog` or `--contest-log`)
@@ -69,6 +69,7 @@ Open the project in Godot 4 (.NET), build, and press Play. It loads `experiments
 | R / N | Reset with the same seed / next seed |
 | Left click / Esc | Select an organism / deselect |
 | V / P / G / H | Toggle sensing circles / food patches / graph / help |
+| K | Toggle combat visuals: damage flashes, and with predation on, red chase lines (hunter to prey, lingering after an attack), red X on kills and hunter outlines |
 | Wheel, right or middle drag, WASD | Zoom, pan |
 | F | Fit arena to window |
 
@@ -82,7 +83,7 @@ Notable knobs beyond the decisions doc:
 
 - `eating.envelopFraction`: how far an organism must cover food before eating it. 0 = touching, 0.5 = edge reaches the food's centre, 1 = fully enveloped (default).
 - `eating.contestRange`, `eating.contestRequiresTarget`: who counts as "also at the food" when someone eats it.
-- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, aggressive genomes get a magenta outline and attacks a magenta ring and line.
+- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, pure red is reserved for predation: a red line from hunter to prey (lingers through chases), a red X where a kill happened, and a thin red outline on genomes with aggression >= 0.2. Any organism that takes damage flashes. Food fights are orange.
 - `contest.mode`: `physical` (default.json: multi-tick fights, evolved hold-or-leave weights, no payoff table) or `matrix` (textbook Hawk-Dove, for validation; the built-in default). Physical-mode tuning lives in `contest.physical` and the weight range in `genes.holdWeights`.
 - `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
 - `genes.<gene>.mutate`: turn mutation off per gene.

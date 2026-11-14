@@ -114,12 +114,14 @@ internal static class FoodContests
 
         a.Energy += aPayoff;
         b.Energy += bPayoff;
+        if (aPayoff < 0) a.MarkDamaged(-aPayoff, world.Tick); // lost a Hawk-Hawk fight
+        if (bPayoff < 0) b.MarkDamaged(-bPayoff, world.Tick);
         if (aPayoff > 0) StartDigesting(world, a);
         if (bPayoff > 0) StartDigesting(world, b);
         bool aDied = a.Energy <= 0;
         bool bDied = b.Energy <= 0;
-        if (aDied) world.Kill(a, DeathCause.Killed);
-        if (bDied) world.Kill(b, DeathCause.Killed);
+        if (aDied) world.Kill(a, DeathCause.FoodFight);
+        if (bDied) world.Kill(b, DeathCause.FoodFight);
 
         world.RecordContest(new ContestRecord(
             world.Tick, ContestKind.Food, food.Id, food.Position,

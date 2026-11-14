@@ -26,7 +26,9 @@ public sealed class TimeSeriesLogger : IDisposable
         + "owner_wins,intruder_wins,no_winner,fight_exchanges,patches_exhausted,"
         // Predation (aggression toggle), also appended.
         + "hunters,mean_combat_tendency,sd_combat_tendency,mean_c_bias,mean_c_own_energy,mean_c_opp_energy,mean_c_attacker,"
-        + "predation_kills,defender_kills,escapes,attacks_abandoned";
+        + "predation_kills,defender_kills,escapes,attacks_abandoned,"
+        // Deaths split by cause (appended); food_fight + predated + killed_by_prey = killed_deaths.
+        + "food_fight_deaths,predated_deaths,killed_by_prey_deaths";
 
     private readonly TextWriter _writer;
 
@@ -79,7 +81,10 @@ public sealed class TimeSeriesLogger : IDisposable
             s.PredationKills.ToString(CultureInfo.InvariantCulture),
             s.DefenderKills.ToString(CultureInfo.InvariantCulture),
             s.Escapes.ToString(CultureInfo.InvariantCulture),
-            s.AttacksAbandoned.ToString(CultureInfo.InvariantCulture)));
+            s.AttacksAbandoned.ToString(CultureInfo.InvariantCulture),
+            s.FoodFightDeaths.ToString(CultureInfo.InvariantCulture),
+            s.PredatedDeaths.ToString(CultureInfo.InvariantCulture),
+            s.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -98,7 +103,9 @@ public sealed class PatchLogger : IDisposable
         + "mean_sensing,sd_sensing,mean_speed,sd_speed,mean_hawkishness,sd_hawkishness,mean_aggression,sd_aggression,"
         + "mean_energy,births,starvation_deaths,killed_deaths,food_spawned,food_eaten,food_contests,hawk_hawk,hawk_dove,dove_dove,"
         // Patch depletion and physical contest mode (appended).
-        + "active,remaining,owner_wins,intruder_wins,no_winner,mean_fight_tendency,sd_fight_tendency";
+        + "active,remaining,owner_wins,intruder_wins,no_winner,mean_fight_tendency,sd_fight_tendency,"
+        // Deaths split by cause (appended).
+        + "food_fight_deaths,predated_deaths,killed_by_prey_deaths";
 
     private readonly TextWriter _writer;
     private List<Organism>[] _buckets = Array.Empty<List<Organism>>();
@@ -184,7 +191,10 @@ public sealed class PatchLogger : IDisposable
             c.OwnerWins.ToString(CultureInfo.InvariantCulture),
             c.IntruderWins.ToString(CultureInfo.InvariantCulture),
             c.NoWinner.ToString(CultureInfo.InvariantCulture),
-            Csv.F(fightTendency.Mean), Csv.F(fightTendency.StdDev)));
+            Csv.F(fightTendency.Mean), Csv.F(fightTendency.StdDev),
+            c.FoodFightDeaths.ToString(CultureInfo.InvariantCulture),
+            c.PredatedDeaths.ToString(CultureInfo.InvariantCulture),
+            c.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();

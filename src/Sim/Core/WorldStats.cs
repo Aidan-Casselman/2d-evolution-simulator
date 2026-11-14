@@ -12,7 +12,11 @@ public sealed class WorldStats
 
     public long Births { get; internal set; }
     public long StarvationDeaths { get; internal set; }
+    /// <summary>All non-starvation deaths: FoodFightDeaths + PredatedDeaths + KilledByPreyDeaths.</summary>
     public long KilledDeaths { get; internal set; }
+    public long FoodFightDeaths { get; internal set; }
+    public long PredatedDeaths { get; internal set; }
+    public long KilledByPreyDeaths { get; internal set; }
     public long FoodSpawned { get; internal set; }
     public long FoodEaten { get; internal set; }
     /// <summary>Patches that ran out of food (patch depletion only).</summary>
@@ -56,6 +60,9 @@ public sealed class PatchCounters
     public long Births { get; internal set; }
     public long StarvationDeaths { get; internal set; }
     public long KilledDeaths { get; internal set; }
+    public long FoodFightDeaths { get; internal set; }
+    public long PredatedDeaths { get; internal set; }
+    public long KilledByPreyDeaths { get; internal set; }
     public long FoodSpawned { get; internal set; }
     public long FoodEaten { get; internal set; }
     /// <summary>Contests started at food here, in either contest mode.</summary>

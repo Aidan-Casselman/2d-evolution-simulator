@@ -47,11 +47,35 @@ public partial class SimViewer : Node2D
     private bool _paused;
     private bool _showSensing;
     private bool _showPatches = true;
+    private bool _showAttacks = true;
+    /// <summary>Only genomes at least this aggressive get the hunter outline; below it nearly everyone would.</summary>
+    private const double HunterOutlineThreshold = 0.2;
     private bool _showHelp = true;
     private int _selectedId = -1;
     private string _configStatus = "";
 
     private readonly List<ContestRecord> _flashes = new();
+
+    // Combat feedback (K toggles all of it). Lingering marks fade by whichever is slower, ticks or real
+    // seconds, so they stay readable at high sim speed and stay put while paused.
+    private const int DamageFlashTicks = 10;
+    private const int ChaseLingerTicks = 30;
+    private const double ChaseLingerSeconds = 0.5;
+    private const int KillMarkerTicks = 60;
+    private const double KillMarkerSeconds = 1.0;
+    private static readonly Color HitColor = new(1f, 0.92f, 0.92f);
+    private static readonly Color FoodFightColor = new(1f, 0.55f, 0.1f);
+
+    private readonly record struct Mark(int Tick, double Time);
+    private readonly record struct KillMark(Vec2 Position, DeathCause Cause, int Tick, double Time);
+    private static readonly Color StarvationColor = new(0.6f, 0.6f, 0.65f);
+
+    /// <summary>Attacker/prey pairs that attacked recently, with when the pair was last attacking or chasing.</summary>
+    private readonly Dictionary<(int Attacker, int Prey), Mark> _chases = new();
+    private readonly List<KillMark> _kills = new();
+    private readonly Dictionary<int, Organism> _byId = new();
+
+    private static double Now => Time.GetTicksMsec() / 1000.0;
 
     public override void _Ready()
     {
@@ -109,6 +133,8 @@ public partial class SimViewer : Node2D
         _config.Seed = seed;
         _world = new World(_config);
         _flashes.Clear();
+        _chases.Clear();
+        _kills.Clear();
         _selectedId = -1;
         _tickAccumulator = 0;
         _graph.Configure(Physical ? double.NaN : EssPrediction(), Physical ? "hold" : "hawk");
@@ -132,6 +158,7 @@ public partial class SimViewer : Node2D
                 StepOnce();
         }
 
+        PruneCombatMarks();
         PanWithKeyboard(delta);
         var viewport = GetViewportRect().Size;
         _graph.Position = new Vector2(12, viewport.Y - _graph.Size.Y - 12);
@@ -144,11 +171,53 @@ public partial class SimViewer : Node2D
         _world.Step();
         _flashes.AddRange(_world.ContestsThisTick);
         _flashes.RemoveAll(f => _world.Tick - f.Tick > FlashTicks);
+        if (Predation) TrackCombat();
+        var now = Now;
+        foreach (var death in _world.DeathsThisTick)
+            _kills.Add(new KillMark(death.Position, death.Cause, death.Tick, now));
         if (_world.Tick % GraphSampleInterval == 0 || _world.IsExtinct)
             _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).FightTendency.Mean);
     }
 
-    private static readonly Color AttackColor = new(1, 0.2f, 1);
+    /// <summary>Remember attacking pairs so their chase lines can linger on screen (most attacks last one tick).</summary>
+    private void TrackCombat()
+    {
+        var mark = new Mark(_world.Tick, Now);
+        foreach (var fight in _world.Fights)
+            if (fight.Kind == FightKind.Attack)
+                _chases[(fight.Owner.Id, fight.Intruder.Id)] = mark;
+
+        foreach (var r in _world.ContestsThisTick)
+        {
+            if (r.Kind != ContestKind.Attack) continue;
+            _chases[(r.AId, r.BId)] = mark;
+        }
+
+        // A hunter still chasing the prey it attacked keeps the line alive through flee-chase-reattack.
+        foreach (var o in _world.Organisms)
+            if (o.TargetPreyId >= 0 && _chases.ContainsKey((o.Id, o.TargetPreyId)))
+                _chases[(o.Id, o.TargetPreyId)] = mark;
+    }
+
+    /// <summary>1 when fresh, 0 when gone: fades by whichever is slower, sim ticks or real seconds.</summary>
+    private float Fade(int tick, double time, int lingerTicks, double lingerSeconds)
+    {
+        double byTicks = (_world.Tick - tick) / (double)lingerTicks;
+        double bySeconds = (Now - time) / lingerSeconds;
+        return 1f - (float)Math.Clamp(Math.Min(byTicks, bySeconds), 0, 1);
+    }
+
+    private void PruneCombatMarks()
+    {
+        var stale = new List<(int, int)>();
+        foreach (var (key, mark) in _chases)
+            if (Fade(mark.Tick, mark.Time, ChaseLingerTicks, ChaseLingerSeconds) <= 0) stale.Add(key);
+        foreach (var key in stale) _chases.Remove(key);
+        _kills.RemoveAll(k => Fade(k.Tick, k.Time, KillMarkerTicks, KillMarkerSeconds) <= 0);
+    }
+
+    /// <summary>Pure red is reserved for attacks; food fights are orange.</summary>
+    private static readonly Color AttackColor = new(1, 0, 0);
 
     private bool Physical => _config.Contest.Mode == ContestMode.Physical;
     private bool Predation => _config.Aggression.Enabled;
@@ -196,56 +265,124 @@ public partial class SimViewer : Node2D
             DrawCircle(ToV(food.Position), Math.Max(foodRadius, 1f), FoodColor);
 
         Organism? selected = null;
+        if (Predation && _showAttacks)
+            DrawChaseLines();
+
         foreach (var organism in _world.Organisms)
         {
             var pos = ToV(organism.Position);
             var color = DoveColor.Lerp(HawkColor, (float)Behaviour.FightTendency(_config, organism.Genome));
             if (_showSensing)
                 DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 48, new Color(color, 0.18f));
-            DrawCircle(pos, bodyRadius, color);
-            if (Predation && organism.Genome.Aggression > 0.02)
+
+            // Damage flash: the body blanches towards white and gets a red rim, stronger for bigger hits.
+            float hit = 0;
+            int sinceHit = _world.Tick - organism.LastDamageTick;
+            if (_showAttacks && organism.LastDamageTick >= 0 && sinceHit < DamageFlashTicks)
+                hit = (1 - sinceHit / (float)DamageFlashTicks) * Mathf.Clamp((float)organism.LastDamage / 4f, 0.5f, 1f);
+            DrawCircle(pos, bodyRadius, hit > 0 ? color.Lerp(HitColor, hit) : color);
+            if (hit > 0)
+                DrawArc(pos, bodyRadius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, hit), 2f);
+            else if (Predation && _showAttacks && organism.Genome.Aggression >= HunterOutlineThreshold)
             {
-                // Hunters: magenta outline, thicker and more opaque the more aggressive the genome.
+                // Hunters: thin red outline, more opaque the more aggressive the genome.
                 float a = (float)organism.Genome.Aggression;
-                DrawArc(pos, bodyRadius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, 0.35f + 0.65f * a), 1f + 2.5f * a);
+                DrawArc(pos, bodyRadius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, 0.25f + 0.6f * a), 1f);
             }
             var heading = new Vector2(Mathf.Cos((float)organism.Heading), Mathf.Sin((float)organism.Heading));
             DrawLine(pos, pos + heading * bodyRadius * 1.6f, new Color(1, 1, 1, 0.7f), 1f);
             if (organism.Id == _selectedId) selected = organism;
         }
 
-        // Fights in progress: a pulsing ring, red on a contested food, magenta around an attack.
+        // Food fights in progress: a pulsing orange ring on the contested food. (Attacks are drawn as chase lines.)
         foreach (var fight in _world.Fights)
         {
+            if (fight.Kind != FightKind.Food) continue;
             float pulse = 0.5f + 0.5f * Mathf.Sin(_world.Tick * 0.8f);
-            bool attack = fight.Kind == FightKind.Attack;
-            var ringColor = attack ? AttackColor : new Color(1, 0.25f, 0.2f);
-            DrawArc(ToV(fight.Position), bodyRadius * 2.2f, 0, Mathf.Tau, 24, new Color(ringColor, 0.5f + 0.5f * pulse), 2f);
-            if (attack)
-            {
-                // Shortest wrapped path from attacker to defender.
-                var delta = _world.Space.Delta(fight.Owner.Position, fight.Intruder.Position);
-                var from = ToV(fight.Owner.Position);
-                DrawLine(from, from + new Vector2((float)delta.X, (float)delta.Y), new Color(AttackColor, 0.8f), 1.5f);
-            }
+            DrawArc(ToV(fight.Position), bodyRadius * 2.2f, 0, Mathf.Tau, 24, new Color(FoodFightColor, 0.5f + 0.5f * pulse), 2f);
         }
 
+        // Contest endings. Orange/yellow/cyan so red always means an attack.
         foreach (var flash in _flashes)
         {
+            if (flash.Kind == ContestKind.Attack) continue; // shown by chase lines and kill markers
             float age = (_world.Tick - flash.Tick) / (float)FlashTicks;
             bool hawkHawk = flash.AEscalated && flash.BEscalated;
-            var color = flash.Kind == ContestKind.Attack ? AttackColor
-                : hawkHawk ? new Color(1, 0.25f, 0.2f)
-                : flash.AEscalated || flash.BEscalated ? new Color(1, 0.65f, 0.2f)
+            var color = hawkHawk ? FoodFightColor
+                : flash.AEscalated || flash.BEscalated ? new Color(1, 0.85f, 0.3f)
                 : new Color(0.5f, 0.85f, 1);
             DrawArc(ToV(flash.Position), bodyRadius * (1.5f + 2.5f * age), 0, Mathf.Tau, 24,
                 new Color(color, 1 - age), 1.5f);
         }
 
+        if (_showAttacks)
+            DrawKillMarkers(bodyRadius);
+
         if (selected != null)
             DrawSelected(selected, bodyRadius);
         else
             _selectedId = -1;
+    }
+
+    /// <summary>
+    /// A red line from hunter to prey for every pair that attacked recently. It stays solid while they are
+    /// fighting or the hunter is still chasing, then fades, so a chain of one-tick attacks reads as one hunt.
+    /// Drawn under the bodies; bolder when the selected organism is involved.
+    /// </summary>
+    private void DrawChaseLines()
+    {
+        if (_chases.Count == 0) return;
+        _byId.Clear();
+        foreach (var o in _world.Organisms) _byId[o.Id] = o;
+
+        foreach (var ((attackerId, preyId), mark) in _chases)
+        {
+            if (!_byId.TryGetValue(attackerId, out var attacker) || !_byId.TryGetValue(preyId, out var prey)) continue;
+            float fade = Fade(mark.Tick, mark.Time, ChaseLingerTicks, ChaseLingerSeconds);
+            if (fade <= 0) continue;
+            bool involvesSelected = attackerId == _selectedId || preyId == _selectedId;
+            var from = ToV(attacker.Position);
+            var delta = _world.Space.Delta(attacker.Position, prey.Position);
+            DrawLine(from, from + new Vector2((float)delta.X, (float)delta.Y),
+                new Color(AttackColor, 0.9f * fade), involvesSelected ? 3f : 2f);
+        }
+    }
+
+    /// <summary>
+    /// An X where an organism died, held for about a second, coloured by cause: red = eaten by a hunter,
+    /// red in a ring = hunter killed by its prey, orange = food fight, small faint grey = starvation
+    /// (the most common death, so it stays quiet).
+    /// </summary>
+    private void DrawKillMarkers(float bodyRadius)
+    {
+        foreach (var kill in _kills)
+        {
+            float fade = Fade(kill.Tick, kill.Time, KillMarkerTicks, KillMarkerSeconds);
+            if (fade <= 0) continue;
+            var c = ToV(kill.Position);
+            switch (kill.Cause)
+            {
+                case DeathCause.Starvation:
+                    DrawX(c, bodyRadius * 0.8f, new Color(StarvationColor, 0.55f * fade), 1.5f);
+                    break;
+                case DeathCause.FoodFight:
+                    DrawX(c, bodyRadius * 1.4f, new Color(FoodFightColor, fade), 2.5f);
+                    break;
+                case DeathCause.Predated:
+                    DrawX(c, bodyRadius * 1.6f, new Color(AttackColor, fade), 3f);
+                    break;
+                case DeathCause.KilledByPrey:
+                    DrawX(c, bodyRadius * 1.3f, new Color(AttackColor, fade), 3f);
+                    DrawArc(c, bodyRadius * 2.3f, 0, Mathf.Tau, 24, new Color(AttackColor, fade), 2f);
+                    break;
+            }
+        }
+    }
+
+    private void DrawX(Vector2 c, float size, Color color, float width)
+    {
+        DrawLine(c + new Vector2(-size, -size), c + new Vector2(size, size), color, width);
+        DrawLine(c + new Vector2(-size, size), c + new Vector2(size, -size), color, width);
     }
 
     private void DrawSelected(Organism organism, float bodyRadius)
@@ -314,8 +451,8 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "attacks {0}   prey eaten {1}   attacker eaten {2}   escaped {3}   abandoned {4}",
                 s.Attacks, s.PredationKills, s.DefenderKills, s.Escapes, s.AttacksAbandoned));
         }
-        sb.AppendLine(string.Format(ic, "births {0}   starved {1}   killed {2}   eaten {3}",
-            s.Births, s.StarvationDeaths, s.KilledDeaths, s.FoodEaten));
+        sb.AppendLine(string.Format(ic, "births {0}   eaten {1}   deaths: starved {2}   food fight {3}   predated {4}   hunter killed by prey {5}",
+            s.Births, s.FoodEaten, s.StarvationDeaths, s.FoodFightDeaths, s.PredatedDeaths, s.KilledByPreyDeaths));
         if (_config.Food.Depletion.Enabled && _world.FoodPatches.Count > 0)
             sb.AppendLine(string.Format(ic, "patches active {0}/{1}   exhausted so far {2}",
                 _world.FoodPatches.Count(fp => fp.Active), _world.FoodPatches.Count, s.PatchesExhausted));
@@ -382,13 +519,23 @@ public partial class SimViewer : Node2D
         {
             sb.AppendLine();
             sb.AppendLine("Space pause   .  step   +/- speed   R reset   N next seed");
-            sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph");
+            sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph   K combat");
             sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help");
             sb.AppendLine(Physical
-                ? "Colour: blue = tends to leave, red = tends to hold.  Pulsing ring: fight in progress.\nRings when it ends: red someone died, orange one left, cyan both left"
-                : "Colour: blue = dove, red = hawk.  Rings: contests (red HH, orange HD, cyan DD)");
-            if (Predation)
-                sb.AppendLine("Magenta outline = aggressive genome (thicker = more).  Magenta ring and line = attack in progress");
+                ? "Colour: blue = tends to leave, red = tends to hold.  Pulsing orange ring: food fight in progress.\nRings when it ends: orange someone died, yellow one left, cyan both left"
+                : "Colour: blue = dove, red = hawk.  Rings: contests (orange HH, yellow HD, cyan DD)");
+            if (!_showAttacks)
+                sb.AppendLine("Combat visuals hidden (K to show)");
+            else
+            {
+                if (Predation)
+                    sb.AppendLine($"Red line = hunter attacking/chasing its prey.  Red outline = aggression >= {HunterOutlineThreshold:0.0}.  Flash + red rim = took damage");
+                else
+                    sb.AppendLine("Flash + red rim = took damage");
+                sb.AppendLine(Predation
+                    ? "X = death: red eaten by hunter, red + ring hunter killed by prey, orange food fight, grey starved"
+                    : "X = death: orange food fight, grey starved");
+            }
         }
         return sb.ToString();
     }
@@ -429,6 +576,7 @@ public partial class SimViewer : Node2D
             case Key.N: ResetWorld(_seed + 1); break;
             case Key.V: _showSensing = !_showSensing; break;
             case Key.P: _showPatches = !_showPatches; break;
+            case Key.K: _showAttacks = !_showAttacks; break; // A is taken by WASD panning
             case Key.G: _graph.Visible = !_graph.Visible; break;
             case Key.H: _showHelp = !_showHelp; break;
             case Key.F: FitCamera(); break;

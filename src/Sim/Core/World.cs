@@ -14,6 +14,7 @@ public sealed class World
     private readonly List<Organism> _order = new();
     private readonly List<ContestRecord> _contests = new();
     private readonly List<Fight> _fights = new();
+    private readonly List<DeathRecord> _deaths = new();
     private readonly List<Food> _foodScratch = new();
     private readonly List<Organism> _organismScratch = new();
     private int _nextOrganismId = 1;
@@ -65,6 +66,8 @@ public sealed class World
     internal List<Fight> FightList => _fights;
     /// <summary>Contests and attacks resolved during the most recent tick.</summary>
     public IReadOnlyList<ContestRecord> ContestsThisTick => _contests;
+    /// <summary>Organisms that died during the most recent tick, with cause and position.</summary>
+    public IReadOnlyList<DeathRecord> DeathsThisTick => _deaths;
 
     public int Population => _aliveCount;
     public bool IsExtinct => _aliveCount == 0;
@@ -76,6 +79,7 @@ public sealed class World
     {
         Tick++;
         _contests.Clear();
+        _deaths.Clear();
 
         FoodSpawner.SpawnForTick(this);
 
@@ -209,16 +213,32 @@ public sealed class World
         organism.Alive = false;
         organism.DeathCause = cause;
         _aliveCount--;
+        _deaths.Add(new DeathRecord(Tick, organism.Id, organism.Position, cause));
+
         var patch = PatchCountersAt(organism.Position);
         if (cause == DeathCause.Starvation)
         {
             Stats.StarvationDeaths++;
             patch.StarvationDeaths++;
+            return;
         }
-        else
+
+        Stats.KilledDeaths++;
+        patch.KilledDeaths++;
+        switch (cause)
         {
-            Stats.KilledDeaths++;
-            patch.KilledDeaths++;
+            case DeathCause.FoodFight:
+                Stats.FoodFightDeaths++;
+                patch.FoodFightDeaths++;
+                break;
+            case DeathCause.Predated:
+                Stats.PredatedDeaths++;
+                patch.PredatedDeaths++;
+                break;
+            case DeathCause.KilledByPrey:
+                Stats.KilledByPreyDeaths++;
+                patch.KilledByPreyDeaths++;
+                break;
         }
     }
 

@@ -59,14 +59,14 @@ internal static class PhysicalContests
         {
             var cfg = world.Config.Contest.Physical;
             double aEnergy = a.Energy, bEnergy = b.Energy;
-            b.Energy -= Damage(cfg, aEnergy, bEnergy);
-            a.Energy -= Damage(cfg, bEnergy, aEnergy);
+            b.TakeDamage(Damage(cfg, aEnergy, bEnergy), world.Tick);
+            a.TakeDamage(Damage(cfg, bEnergy, aEnergy), world.Tick);
             fight.Exchanges++;
             world.Stats.FightExchanges++;
 
             bool aDead = a.Energy <= 0, bDead = b.Energy <= 0;
-            if (aDead) world.Kill(a, DeathCause.Killed);
-            if (bDead) world.Kill(b, DeathCause.Killed);
+            if (aDead) world.Kill(a, DeathCause.FoodFight);
+            if (bDead) world.Kill(b, DeathCause.FoodFight);
             if (!aDead && !bDead) return; // fight goes on
 
             Finish(world, fight, aDead && bDead ? null : aDead ? b : a, true, true);

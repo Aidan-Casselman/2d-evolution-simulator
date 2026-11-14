@@ -128,6 +128,9 @@ public static class Program
             births = stats.Births,
             starvationDeaths = stats.StarvationDeaths,
             killedDeaths = stats.KilledDeaths,
+            foodFightDeaths = stats.FoodFightDeaths,
+            predatedDeaths = stats.PredatedDeaths,
+            killedByPreyDeaths = stats.KilledByPreyDeaths,
             foodEaten = stats.FoodEaten,
             foodContests = stats.FoodContests,
             hawkHawk = stats.HawkHawk,
@@ -164,7 +167,8 @@ public static class Program
             if (config.Aggression.Enabled)
                 contests += $", attacks {stats.Attacks} (prey eaten {stats.PredationKills} / attacker eaten {stats.DefenderKills} / " +
                             $"escaped {stats.Escapes} / abandoned {stats.AttacksAbandoned})";
-            Console.WriteLine($"Births {stats.Births}, starved {stats.StarvationDeaths}, killed {stats.KilledDeaths}, " + contests +
+            Console.WriteLine($"Births {stats.Births}, starved {stats.StarvationDeaths}, killed {stats.KilledDeaths} " +
+                              $"(food fight {stats.FoodFightDeaths} / predated {stats.PredatedDeaths} / hunter killed by prey {stats.KilledByPreyDeaths}), " + contests +
                               (config.Food.Depletion.Enabled ? $", patches exhausted {stats.PatchesExhausted}" : ""));
         }
         return 0;

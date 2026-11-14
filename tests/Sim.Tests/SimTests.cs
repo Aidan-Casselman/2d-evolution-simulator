@@ -303,6 +303,12 @@ public class PatchAttributionTests
         Assert.Equal(s.OwnerWins, all.Sum(p => p.OwnerWins));
         Assert.Equal(s.IntruderWins, all.Sum(p => p.IntruderWins));
         Assert.Equal(s.NoWinner, all.Sum(p => p.NoWinner));
+        Assert.Equal(s.FoodFightDeaths, all.Sum(p => p.FoodFightDeaths));
+        Assert.Equal(s.PredatedDeaths, all.Sum(p => p.PredatedDeaths));
+        Assert.Equal(s.KilledByPreyDeaths, all.Sum(p => p.KilledByPreyDeaths));
+        // Every non-starvation death has exactly one specific cause.
+        Assert.Equal(s.KilledDeaths, s.FoodFightDeaths + s.PredatedDeaths + s.KilledByPreyDeaths);
+        Assert.True(s.FoodFightDeaths > 0 && s.PredatedDeaths > 0);
     }
 }
 
@@ -601,6 +607,8 @@ public class PredationTests
         Assert.False(prey.Alive);
         Assert.True(hunter.Alive);
         Assert.Equal(1, world.Stats.PredationKills);
+        Assert.Equal(DeathCause.Predated, prey.DeathCause);
+        Assert.Equal(1, world.Stats.PredatedDeaths);
         Assert.True(hunter.IsDigesting(world.Tick));
         // Took ~3 hits of 5 and ate 2 x 20: clearly ahead of where it started despite the damage.
         Assert.True(hunter.Energy > 60 + 2 * 20 - 3 * 5 - 2);
@@ -681,5 +689,61 @@ public class PredationTests
         var first = Run();
         Assert.True(first.Item2 > 0); // attacks actually happened
         Assert.Equal(first, Run());
+    }
+}
+
+public class DeathCauseTests
+{
+    private static SimConfig EmptyWorldConfig()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        return c;
+    }
+
+    [Fact]
+    public void StarvationIsRecordedWithPosition()
+    {
+        var world = new World(EmptyWorldConfig());
+        var o = world.AddOrganism(new Vec2(300, 300), 0, 0.01, new Genome(60, 2, 0, 0), parent: null);
+
+        world.Step();
+
+        Assert.False(o.Alive);
+        Assert.Equal(DeathCause.Starvation, o.DeathCause);
+        var death = Assert.Single(world.DeathsThisTick);
+        Assert.Equal((o.Id, DeathCause.Starvation, o.Position), (death.OrganismId, death.Cause, death.Position));
+        Assert.Equal(0, world.Stats.KilledDeaths);
+    }
+
+    [Fact]
+    public void LosingAHawkHawkContestToDeathIsAFoodFightDeath()
+    {
+        var world = new World(EmptyWorldConfig()); // matrix mode by default, C = 30
+        world.AddFood(new Vec2(500, 500));
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 20, new Genome(60, 2, 1, 0), parent: null);
+        var b = world.AddOrganism(new Vec2(500, 500), 0, 20, new Genome(60, 2, 1, 0), parent: null);
+
+        world.Step();
+
+        var loser = a.Alive ? b : a;
+        Assert.False(loser.Alive);
+        Assert.Equal(DeathCause.FoodFight, loser.DeathCause);
+        Assert.Equal(1, world.Stats.FoodFightDeaths);
+        Assert.Equal(1, world.Stats.KilledDeaths);
+        Assert.Equal(loser.Id, Assert.Single(world.DeathsThisTick).OrganismId);
+    }
+
+    [Fact]
+    public void DeathsThisTickIsClearedEachTick()
+    {
+        var world = new World(EmptyWorldConfig());
+        world.AddOrganism(new Vec2(300, 300), 0, 0.01, new Genome(60, 2, 0, 0), parent: null);
+        world.Step();
+        Assert.Single(world.DeathsThisTick);
+        world.Step();
+        Assert.Empty(world.DeathsThisTick);
     }
 }
