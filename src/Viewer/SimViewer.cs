@@ -41,6 +41,7 @@ public partial class SimViewer : Node2D
     private Camera2D _camera = null!;
     private Label _hud = null!;
     private HudGraph _graph = null!;
+    private SetupPanel _setup = null!;
 
     private int _speedIndex = 4; // 60 ticks/s
     private double _tickAccumulator;
@@ -51,6 +52,8 @@ public partial class SimViewer : Node2D
     /// <summary>Only genomes at least this aggressive get the hunter outline; below it nearly everyone would.</summary>
     private const double HunterOutlineThreshold = 0.2;
     private bool _showHelp = true;
+    private bool _showGraph = true;
+    private bool _hideOverlay;
     private int _selectedId = -1;
     private string _configStatus = "";
 
@@ -98,6 +101,11 @@ public partial class SimViewer : Node2D
         _graph = new HudGraph { Size = new Vector2(380, 130), MouseFilter = Control.MouseFilterEnum.Ignore };
         layer.AddChild(_graph);
 
+        _setup = new SetupPanel();
+        _setup.Configure(_config.Organism.InitialPopulation, _config.Food.PatchCount, _config.Organism.MaxPopulation);
+        _setup.Applied += ApplySetup;
+        layer.AddChild(_setup);
+
         ResetWorld(_seed);
         FitCamera();
     }
@@ -137,9 +145,17 @@ public partial class SimViewer : Node2D
         _kills.Clear();
         _selectedId = -1;
         _tickAccumulator = 0;
-        _graph.Configure(Physical ? double.NaN : EssPrediction(), Physical ? "hold" : "hawk");
-        _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).FightTendency.Mean);
+        _graph.Configure(Physical ? double.NaN : EssPrediction(), Physical ? "hold" : "hawk", Predation);
+        AddGraphSample();
         QueueRedraw();
+    }
+
+    /// <summary>New start values from the setup panel; R and N keep using them until changed again.</summary>
+    private void ApplySetup(int population, int patches)
+    {
+        _config.Organism.InitialPopulation = population;
+        _config.Food.PatchCount = patches;
+        ResetWorld(_seed);
     }
 
     public override void _Process(double delta)
@@ -162,6 +178,8 @@ public partial class SimViewer : Node2D
         PanWithKeyboard(delta);
         var viewport = GetViewportRect().Size;
         _graph.Position = new Vector2(12, viewport.Y - _graph.Size.Y - 12);
+        _setup.Size = _setup.GetCombinedMinimumSize();
+        _setup.Position = new Vector2(viewport.X - _setup.Size.X - 12, 10);
         _hud.Text = BuildHudText();
         QueueRedraw();
     }
@@ -176,7 +194,13 @@ public partial class SimViewer : Node2D
         foreach (var death in _world.DeathsThisTick)
             _kills.Add(new KillMark(death.Position, death.Cause, death.Tick, now));
         if (_world.Tick % GraphSampleInterval == 0 || _world.IsExtinct)
-            _graph.AddSample(_world.Population, PopulationSummary.Compute(_world).FightTendency.Mean);
+            AddGraphSample();
+    }
+
+    private void AddGraphSample()
+    {
+        var p = PopulationSummary.Compute(_world);
+        _graph.AddSample(_world.Population, p.FightTendency.Mean, p.Aggression.Mean);
     }
 
     /// <summary>Remember attacking pairs so their chase lines can linger on screen (most attacks last one tick).</summary>
@@ -520,7 +544,7 @@ public partial class SimViewer : Node2D
             sb.AppendLine();
             sb.AppendLine("Space pause   .  step   +/- speed   R reset   N next seed");
             sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph   K combat");
-            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help");
+            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help   O hide all overlays");
             sb.AppendLine(Physical
                 ? "Colour: blue = tends to leave, red = tends to hold.  Pulsing orange ring: food fight in progress.\nRings when it ends: orange someone died, yellow one left, cyan both left"
                 : "Colour: blue = dove, red = hawk.  Rings: contests (orange HH, yellow HD, cyan DD)");
@@ -550,6 +574,7 @@ public partial class SimViewer : Node2D
                 HandleKey(key.Keycode);
                 break;
             case InputEventMouseButton { Pressed: true } button:
+                GetViewport().GuiReleaseFocus(); // clicking the arena leaves any setup text field
                 if (button.ButtonIndex == MouseButton.WheelUp) ZoomAtMouse(1.15f);
                 else if (button.ButtonIndex == MouseButton.WheelDown) ZoomAtMouse(1 / 1.15f);
                 else if (button.ButtonIndex == MouseButton.Left) SelectAt(ScreenToWorld(button.Position));
@@ -577,15 +602,35 @@ public partial class SimViewer : Node2D
             case Key.V: _showSensing = !_showSensing; break;
             case Key.P: _showPatches = !_showPatches; break;
             case Key.K: _showAttacks = !_showAttacks; break; // A is taken by WASD panning
-            case Key.G: _graph.Visible = !_graph.Visible; break;
+            case Key.G:
+                _showGraph = !_showGraph;
+                ApplyOverlayVisibility();
+                break;
             case Key.H: _showHelp = !_showHelp; break;
+            case Key.O:
+                _hideOverlay = !_hideOverlay;
+                ApplyOverlayVisibility();
+                break;
             case Key.F: FitCamera(); break;
             case Key.Escape: _selectedId = -1; break;
         }
     }
 
+    /// <summary>
+    /// O hides every screen overlay (HUD text, graph, setup panel) for a clean view of the arena.
+    /// G's own graph toggle is remembered, so showing the overlay again restores the graph as it was.
+    /// </summary>
+    private void ApplyOverlayVisibility()
+    {
+        _hud.Visible = !_hideOverlay;
+        _setup.Visible = !_hideOverlay;
+        _graph.Visible = !_hideOverlay && _showGraph;
+        if (_hideOverlay) GetViewport().GuiReleaseFocus(); // a hidden text field must not keep the keyboard
+    }
+
     private void PanWithKeyboard(double delta)
     {
+        if (GetViewport().GuiGetFocusOwner() is LineEdit) return; // typing in the setup panel
         var dir = Vector2.Zero;
         if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) dir.X -= 1;
         if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) dir.X += 1;
