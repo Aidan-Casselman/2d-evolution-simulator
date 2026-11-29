@@ -308,3 +308,63 @@ public sealed class ContestLogger : IDisposable
 
     public void Dispose() => _writer.Dispose();
 }
+
+/// <summary>
+/// births.csv: one row per organism when it is created (founders at tick 0), with its full genome.
+/// deaths.csv: one row per death with cause, age and number of children.
+/// Together they give every organism's genome and lifetime, so contest participants can be typed by id.
+/// </summary>
+public sealed class LifeLogger : IDisposable
+{
+    public const string BirthHeader =
+        "tick,id,parent_id,generation,x,y,energy,sensing,speed,hawkishness,aggression,"
+        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration";
+
+    public const string DeathHeader = "tick,id,cause,age,children,x,y";
+
+    private readonly TextWriter _births;
+    private readonly TextWriter _deaths;
+
+    public LifeLogger(TextWriter births, TextWriter deaths)
+    {
+        _births = births;
+        _deaths = deaths;
+        _births.WriteLine(BirthHeader);
+        _deaths.WriteLine(DeathHeader);
+    }
+
+    public LifeLogger(string birthsPath, string deathsPath) : this(new StreamWriter(birthsPath), new StreamWriter(deathsPath))
+    {
+    }
+
+    /// <summary>Writes the births and deaths of the world's most recent tick (or the founders before the first Step).</summary>
+    public void Write(World world)
+    {
+        var ic = CultureInfo.InvariantCulture;
+        foreach (var o in world.BirthsThisTick)
+        {
+            var g = o.Genome;
+            var h = g.Hold;
+            var c = g.Combat;
+            _births.WriteLine(string.Join(',',
+                o.BirthTick.ToString(ic), o.Id.ToString(ic), o.ParentId.ToString(ic), o.Generation.ToString(ic),
+                Csv.F(o.Position.X), Csv.F(o.Position.Y), Csv.F(o.Energy),
+                Csv.F(g.SensingRadius), Csv.F(g.Speed), Csv.F(g.Hawkishness), Csv.F(g.Aggression),
+                Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
+                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration)));
+        }
+
+        foreach (var d in world.DeathsThisTick)
+        {
+            _deaths.WriteLine(string.Join(',',
+                d.Tick.ToString(ic), d.OrganismId.ToString(ic), d.Cause.ToString(), d.Age.ToString(ic),
+                d.ChildCount.ToString(ic), Csv.F(d.Position.X), Csv.F(d.Position.Y)));
+        }
+    }
+
+    public void Dispose()
+    {
+        _births.Dispose();
+        _deaths.Dispose();
+    }
+}

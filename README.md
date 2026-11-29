@@ -32,6 +32,7 @@ Options: `--seed N`, `--ticks N`, `--out DIR`, `--set section.key=value` (repeat
 - `patches.csv`: the same every interval, split per food patch, plus patch `-1` for everything outside all patches (`logging.patchLog`, on by default). An organism or event belongs to the nearest *active* patch, at its current position, within `logging.patchRadius` (100). With depletion on, a patch keeps its index when it respawns elsewhere (so its `x`/`y` change), and `active`/`remaining` show its state; dormant patches attract nothing.
 - `organisms.csv`: every living organism (position, energy, lineage, genes including hold/combat weights, patch, fight/foraging state) every `logging.snapshotInterval` ticks (500; 0 = off). For trait scatter plots and lineages.
 - `contests.csv`: one row per contest, including its patch (only with `logging.contestLog` or `--contest-log`)
+- `births.csv`: one row per organism when it is created (founders at tick 0) with its parent and full 14-gene genome; `deaths.csv`: one row per death with cause, age and number of children (`logging.lifeLog`, on by default). Together they give every organism's genome and lifetime, and complete lineages
 - `config.original.json`, `config.resolved.json`: the exact config used (overrides included), so the run can be regenerated
 - `summary.json`: final numbers, plus the V/C ESS prediction
 
@@ -54,6 +55,17 @@ python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.
 ```
 
 The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) was measured in the original 1000×1000 world with 8 patches. The config now inherits the 2000×2000 defaults; add `--set world.width=1000 --set world.height=1000 --set food.patchCount=8 --set food.spawnRate=1.5 --set food.maxFood=500 --set food.initialFood=200 --set organism.initialPopulation=100 --set organism.maxPopulation=1000` to reproduce it exactly.
+
+## Analysis: which game are they playing?
+
+[analysis/egta.py](analysis/egta.py) runs an empirical game-theoretic analysis on a batch or a single run (standard library only). It needs the contest log, so run batches with `--contest-log`:
+
+```
+python experiments/scripts/run_batch.py experiments/configs/default.json --name egta_default --seeds 1-30 --set ticks=10000 --contest-log
+python analysis/egta.py results/egta_default
+```
+
+Every organism is typed from its genome (`births.csv`): in physical mode as Hawk, Dove, Bourgeois (holds only as owner) or anti-Bourgeois (holds only as intruder), from P(hold) in an even fight; in matrix mode as Hawk or Dove. For each condition it prints the payoff and death-probability matrix between types (mean over seeds with 95% CI), classifies the Hawk/Dove sub-game by payoff ordering (Hawk-Dove, prisoner's dilemma, stag hunt, harmony, deadlock, flagged when CIs make it ambiguous), lists pure ESS and the replicator-dynamics end state of the full type game next to the type frequencies that actually evolved, and gives an attacker × defender bimatrix for predation. Results also go to `egta.json`. On the matrix-mode validation config it recovers T = 20, R = 10, S = 0, P = -5, Hawk-Dove, equilibrium 0.667.
 
 ## Neighbour lookups
 

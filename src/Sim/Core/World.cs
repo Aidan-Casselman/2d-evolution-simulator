@@ -15,6 +15,7 @@ public sealed class World
     private readonly List<ContestRecord> _contests = new();
     private readonly List<Fight> _fights = new();
     private readonly List<DeathRecord> _deaths = new();
+    private readonly List<Organism> _births = new();
     private readonly List<Food> _foodScratch = new();
     private readonly List<Organism> _organismScratch = new();
     private int _nextOrganismId = 1;
@@ -68,6 +69,8 @@ public sealed class World
     public IReadOnlyList<ContestRecord> ContestsThisTick => _contests;
     /// <summary>Organisms that died during the most recent tick, with cause and position.</summary>
     public IReadOnlyList<DeathRecord> DeathsThisTick => _deaths;
+    /// <summary>Organisms created during the most recent tick (before the first Step: the founders).</summary>
+    public IReadOnlyList<Organism> BirthsThisTick => _births;
 
     public int Population => _aliveCount;
     public bool IsExtinct => _aliveCount == 0;
@@ -80,6 +83,7 @@ public sealed class World
         Tick++;
         _contests.Clear();
         _deaths.Clear();
+        _births.Clear();
 
         FoodSpawner.SpawnForTick(this);
 
@@ -196,6 +200,7 @@ public sealed class World
             heading,
             energy);
         _organisms.Add(organism);
+        _births.Add(organism);
         Index.Add(organism);
         _aliveCount++;
         if (parent != null)
@@ -213,7 +218,7 @@ public sealed class World
         organism.Alive = false;
         organism.DeathCause = cause;
         _aliveCount--;
-        _deaths.Add(new DeathRecord(Tick, organism.Id, organism.Position, cause));
+        _deaths.Add(new DeathRecord(Tick, organism.Id, organism.Position, cause, organism.Age, organism.ChildCount));
 
         var patch = PatchCountersAt(organism.Position);
         if (cause == DeathCause.Starvation)

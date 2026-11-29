@@ -85,15 +85,18 @@ public static class Program
         using (var patches = log.PatchLog ? new PatchLogger(Path.Combine(outDir, "patches.csv")) : null)
         using (var snapshots = log.SnapshotInterval > 0 ? new SnapshotLogger(Path.Combine(outDir, "organisms.csv")) : null)
         using (var contests = log.ContestLog ? new ContestLogger(Path.Combine(outDir, "contests.csv")) : null)
+        using (var life = log.LifeLog ? new LifeLogger(Path.Combine(outDir, "births.csv"), Path.Combine(outDir, "deaths.csv")) : null)
         {
             timeSeries.Write(world);
             patches?.Write(world);
             snapshots?.Write(world);
+            life?.Write(world); // founders
 
             while (world.Tick < config.Ticks && !world.IsExtinct)
             {
                 world.Step();
                 contests?.Write(world);
+                life?.Write(world);
 
                 bool last = world.Tick == config.Ticks || world.IsExtinct;
                 if (world.Tick % log.Interval == 0 || last)

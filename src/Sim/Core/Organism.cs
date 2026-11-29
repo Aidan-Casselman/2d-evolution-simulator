@@ -17,7 +17,7 @@ public enum DeathCause
 }
 
 /// <summary>One death, for viewers and analysis. Position is where the organism died.</summary>
-public readonly record struct DeathRecord(int Tick, int OrganismId, Vec2 Position, DeathCause Cause);
+public readonly record struct DeathRecord(int Tick, int OrganismId, Vec2 Position, DeathCause Cause, int Age = 0, int ChildCount = 0);
 
 public sealed class Organism
 {

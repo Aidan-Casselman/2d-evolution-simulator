@@ -747,3 +747,36 @@ public class DeathCauseTests
         Assert.Empty(world.DeathsThisTick);
     }
 }
+
+public class LifeLogTests
+{
+    [Fact]
+    public void BirthsAndDeathsAccountForEveryOrganism()
+    {
+        var config = new SimConfig { Seed = 9 };
+        config.Contest.Mode = ContestMode.Physical;
+        config.Aggression.Enabled = true;
+        config.Genes.Aggression.Initial = 0.3;
+        var world = new World(config);
+
+        var born = new HashSet<int>(world.BirthsThisTick.Select(o => o.Id));
+        Assert.Equal(config.Organism.InitialPopulation, born.Count); // founders
+        var died = new HashSet<int>();
+        for (int i = 0; i < 1500; i++)
+        {
+            world.Step();
+            foreach (var o in world.BirthsThisTick)
+            {
+                Assert.True(born.Add(o.Id));
+                Assert.True(born.Contains(o.ParentId)); // every parent was logged before its child
+            }
+            foreach (var d in world.DeathsThisTick)
+                Assert.True(died.Add(d.OrganismId) && born.Contains(d.OrganismId));
+        }
+
+        Assert.Equal(config.Organism.InitialPopulation + world.Stats.Births, born.Count);
+        Assert.Equal(world.Stats.StarvationDeaths + world.Stats.KilledDeaths, died.Count);
+        // Everyone born is either dead or alive now.
+        Assert.Equal(born.Count, died.Count + world.Population);
+    }
+}

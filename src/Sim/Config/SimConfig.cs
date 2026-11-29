@@ -336,4 +336,9 @@ public sealed class LoggingConfig
     public double PatchRadius { get; set; } = 100;
     /// <summary>Ticks between full per-organism snapshots (organisms.csv). 0 = off.</summary>
     public int SnapshotInterval { get; set; } = 500;
+    /// <summary>
+    /// Write births.csv (every organism's full genome and parent, founders included) and deaths.csv (cause, age,
+    /// children). Lets any contest participant's genome be looked up by id, and gives complete lineages.
+    /// </summary>
+    public bool LifeLog { get; set; } = true;
 }
