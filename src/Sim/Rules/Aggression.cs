@@ -33,7 +33,11 @@ internal static class Aggression
             if (tick < attacker.AttackCooldownEndTick) continue;
 
             int preyId = attacker.TargetPreyId;
-            var prey = world.NearestOrganism(attacker.Position, range, other => other.Id == preyId && other.Fight == null);
+            // With size on, reach grows with the two bodies: range * (z_attacker + z_prey) / 2.
+            var prey = world.NearestOrganism(attacker.Position, range * BodySize.MaxScale(world), other =>
+                other.Id == preyId && other.Fight == null
+                && (!world.Config.Size.Enabled
+                    || world.Space.Distance(attacker.Position, other.Position) <= range * (attacker.Genome.Size + other.Genome.Size) / 2));
             if (prey == null) continue;
 
             var fight = new Fight(FightKind.Attack, attacker, prey, food: null, tick);
@@ -73,8 +77,10 @@ internal static class Aggression
         if (attackerFights && defenderFights)
         {
             double aEnergy = attacker.Energy, dEnergy = defender.Energy;
-            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, aEnergy, dEnergy), world.Tick);
-            attacker.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, dEnergy, aEnergy), world.Tick);
+            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, aEnergy, dEnergy)
+                * BodySize.StrengthFactor(world, attacker, defender), world.Tick);
+            attacker.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, dEnergy, aEnergy)
+                * BodySize.StrengthFactor(world, defender, attacker), world.Tick);
             fight.Exchanges++;
             world.Stats.FightExchanges++;
 
@@ -90,7 +96,8 @@ internal static class Aggression
         if (attackerFights)
         {
             // The defender turns to run and takes one hit on the way out.
-            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker.Energy, defender.Energy), world.Tick);
+            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker.Energy, defender.Energy)
+                * BodySize.StrengthFactor(world, attacker, defender), world.Tick);
             if (defender.Energy <= 0)
             {
                 world.Kill(defender, DeathCause.Predated); // parting hit while fleeing
@@ -117,7 +124,7 @@ internal static class Aggression
 
         if (killer != null)
         {
-            killer.Energy += cfg.KillEnergyMultiplier * world.Config.Food.Value;
+            killer.Energy += BodySize.KillValue(world, killer == attacker ? defender : attacker);
             FoodContests.StartDigesting(world, killer);
             if (killer == attacker) stats.PredationKills++;
             else stats.DefenderKills++;

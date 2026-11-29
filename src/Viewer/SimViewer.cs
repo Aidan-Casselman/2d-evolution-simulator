@@ -7,6 +7,7 @@ using System.Text;
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
 using EvolutionSim.Sim.Logging;
+using EvolutionSim.Sim.Rules;
 using EvolutionSim.Sim.Strategies;
 using Godot;
 
@@ -296,6 +297,7 @@ public partial class SimViewer : Node2D
         {
             var pos = ToV(organism.Position);
             var color = DoveColor.Lerp(HawkColor, (float)Behaviour.FightTendency(_config, organism.Genome));
+            float radius = (float)BodySize.Radius(_world, organism); // grows with the size gene when size is on
             if (_showSensing)
                 DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 48, new Color(color, 0.18f));
 
@@ -304,17 +306,17 @@ public partial class SimViewer : Node2D
             int sinceHit = _world.Tick - organism.LastDamageTick;
             if (_showAttacks && organism.LastDamageTick >= 0 && sinceHit < DamageFlashTicks)
                 hit = (1 - sinceHit / (float)DamageFlashTicks) * Mathf.Clamp((float)organism.LastDamage / 4f, 0.5f, 1f);
-            DrawCircle(pos, bodyRadius, hit > 0 ? color.Lerp(HitColor, hit) : color);
+            DrawCircle(pos, radius, hit > 0 ? color.Lerp(HitColor, hit) : color);
             if (hit > 0)
-                DrawArc(pos, bodyRadius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, hit), 2f);
+                DrawArc(pos, radius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, hit), 2f);
             else if (Predation && _showAttacks && organism.Genome.Aggression >= HunterOutlineThreshold)
             {
                 // Hunters: thin red outline, more opaque the more aggressive the genome.
                 float a = (float)organism.Genome.Aggression;
-                DrawArc(pos, bodyRadius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, 0.25f + 0.6f * a), 1f);
+                DrawArc(pos, radius + 1.5f, 0, Mathf.Tau, 20, new Color(AttackColor, 0.25f + 0.6f * a), 1f);
             }
             var heading = new Vector2(Mathf.Cos((float)organism.Heading), Mathf.Sin((float)organism.Heading));
-            DrawLine(pos, pos + heading * bodyRadius * 1.6f, new Color(1, 1, 1, 0.7f), 1f);
+            DrawLine(pos, pos + heading * radius * 1.6f, new Color(1, 1, 1, 0.7f), 1f);
             if (organism.Id == _selectedId) selected = organism;
         }
 
@@ -412,9 +414,9 @@ public partial class SimViewer : Node2D
     private void DrawSelected(Organism organism, float bodyRadius)
     {
         var pos = ToV(organism.Position);
-        DrawArc(pos, bodyRadius + 4, 0, Mathf.Tau, 32, SelectColor, 2f);
+        DrawArc(pos, (float)BodySize.Radius(_world, organism) + 4, 0, Mathf.Tau, 32, SelectColor, 2f);
         DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 64, new Color(SelectColor, 0.5f), 1f);
-        DrawArc(pos, (float)_world.Config.EatDistance, 0, Mathf.Tau, 24, new Color(SelectColor, 0.8f), 1f);
+        DrawArc(pos, (float)BodySize.EatDistance(_world, organism), 0, Mathf.Tau, 24, new Color(SelectColor, 0.8f), 1f);
 
         if (organism.TargetPreyId >= 0)
         {
@@ -466,8 +468,9 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "contest mode MATRIX   hawkishness {0:F3} ± {1:F3}   (ESS V/C = {2:F3})",
                 p.Hawkishness.Mean, p.Hawkishness.StdDev, EssPrediction()));
         }
-        sb.AppendLine(string.Format(ic, "speed {0:F2} ± {1:F2}   sensing {2:F1} ± {3:F1}",
-            p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev));
+        sb.AppendLine(string.Format(ic, "speed {0:F2} ± {1:F2}   sensing {2:F1} ± {3:F1}{4}",
+            p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev,
+            _config.Size.Enabled ? string.Format(ic, "   size {0:F2} ± {1:F2}", p.Size.Mean, p.Size.StdDev) : ""));
         if (Predation)
         {
             sb.AppendLine(string.Format(ic, "predation ON   aggression {0:F3} ± {1:F3}   hunting now {2}   P(fight back) {3:F3} ± {4:F3}",
@@ -500,8 +503,9 @@ public partial class SimViewer : Node2D
         {
             var g = selected.Genome;
             sb.AppendLine();
-            sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}",
-                selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount));
+            sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}{5}",
+                selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount,
+                _config.Size.Enabled ? string.Format(ic, "  size {0:F2}", g.Size) : ""));
             int patch = _world.PatchIndexOf(selected.Position);
             sb.AppendLine(string.Format(ic, "energy {0:F1}   patch {1}   target {2}",
                 selected.Energy,

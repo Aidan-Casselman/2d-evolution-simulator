@@ -50,7 +50,9 @@ public sealed record PopulationSummary(
     GeneStats CombatOpponentEnergy,
     GeneStats CombatAttacker,
     /// <summary>Organisms hunting another organism this tick.</summary>
-    int Hunters)
+    int Hunters,
+    /// <summary>Body size z (1 for everyone unless size is enabled).</summary>
+    GeneStats Size)
 {
     public static PopulationSummary Compute(World world)
     {
@@ -85,7 +87,8 @@ public sealed record PopulationSummary(
             GeneStats.Compute(organisms, g => g.Combat.OwnEnergy),
             GeneStats.Compute(organisms, g => g.Combat.OpponentEnergy),
             GeneStats.Compute(organisms, g => g.Combat.Owner),
-            hunters);
+            hunters,
+            GeneStats.Compute(organisms, g => g.Size));
     }
 }
 

@@ -8,6 +8,14 @@ internal static class Metabolism
     public static double CostPerTick(World world, Genome genome)
     {
         var e = world.Config.Energy;
+        if (world.Config.Size.Enabled)
+        {
+            // Bigger bodies cost more to run (baseline * z^0.75 by default) and to move (* z).
+            double z = genome.Size;
+            return e.BaselineDrain * Math.Pow(z, world.Config.Size.MetabolicExponent)
+                + e.MoveCostCoeff * z * genome.Speed * genome.Speed
+                + e.SenseCostCoeff * genome.SensingRadius;
+        }
         return e.BaselineDrain
             + e.MoveCostCoeff * genome.Speed * genome.Speed
             + e.SenseCostCoeff * genome.SensingRadius;

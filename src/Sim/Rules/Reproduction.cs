@@ -13,10 +13,11 @@ internal static class Reproduction
         foreach (var parent in order)
         {
             // No splitting mid-fight: it would change the fight's energy accounting.
-            if (!parent.Alive || parent.Fight != null || parent.Energy < config.Threshold) continue;
+            // With size on, threshold and cost scale with the parent's size (a bigger child costs more to build).
+            if (!parent.Alive || parent.Fight != null || parent.Energy < BodySize.ReproductionThreshold(world, parent)) continue;
             if (world.Population >= cap) return;
 
-            double share = (parent.Energy - config.Cost) / 2;
+            double share = (parent.Energy - BodySize.ReproductionCost(world, parent)) / 2;
             parent.Energy = share;
 
             var genome = Mutation.Mutate(parent.Genome, world);

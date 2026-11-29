@@ -22,6 +22,7 @@ public sealed class SimConfig
     public EatingConfig Eating { get; set; } = new();
     public ContestConfig Contest { get; set; } = new();
     public AggressionConfig Aggression { get; set; } = new();
+    public SizeConfig Size { get; set; } = new();
     public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
@@ -92,6 +93,14 @@ public sealed class SimConfig
         Genes.Aggression.Validate("genes.aggression", errors);
         Genes.HoldWeights.Validate("genes.holdWeights", errors);
         Genes.CombatWeights.Validate("genes.combatWeights", errors);
+        Genes.Size.Validate("genes.size", errors);
+        if (Size.Enabled)
+        {
+            Check(Genes.Size.Min > 0, "genes.size.min must be > 0");
+            Check(Eating.EatDistance(Organism.BodyRadius * Genes.Size.Min, Food.Radius) >= 0,
+                "genes.size.min too small: the smallest body could not envelop food (raise it or lower eating.envelopFraction)");
+            Check(Size.StrengthExponent >= 0 && Size.MetabolicExponent >= 0, "size exponents must be >= 0");
+        }
         Check(Aggression.Range >= 0, "aggression.range must be >= 0");
         Check(Aggression.DamagePerTick >= 0, "aggression.damagePerTick must be >= 0");
         Check(Aggression.EnergyStrength >= 0, "aggression.energyStrength must be >= 0");
@@ -200,6 +209,11 @@ public sealed class GenesConfig
     /// input is +1 attacker / -1 defender). Only drawn and mutated when aggression is enabled.
     /// </summary>
     public GeneRange CombatWeights { get; set; } = new() { Min = -4, Max = 4, Initial = 0 };
+    /// <summary>
+    /// Body size z relative to organism.bodyRadius (see SizeConfig). Only drawn and mutated when size is enabled.
+    /// Min 0.7 keeps the smallest body able to envelop food (radius 3.5 > food radius 3).
+    /// </summary>
+    public GeneRange Size { get; set; } = new() { Min = 0.7, Max = 2, Initial = 1 };
 }
 
 public sealed class EnergyConfig
@@ -304,6 +318,22 @@ public sealed class AggressionConfig
     public int FleeTicks { get; set; } = 10;
     /// <summary>If true, organisms never hunt their own parent, children or siblings.</summary>
     public bool SpareDirectKin { get; set; } = true;
+}
+
+/// <summary>
+/// Evolvable body size (gene z, 1 = the standard organism). Benefits: radius = bodyRadius * z (envelops food and
+/// reaches prey from further), damage dealt * (z_self / z_opp)^strengthExponent, and a kill is worth
+/// z_prey times as much. Costs: baseline metabolism * z^metabolicExponent, movement cost * z, and reproduction
+/// threshold and cost * z (a bigger child costs more to build). OFF by default: with it off every organism has
+/// z = 1, the gene is never drawn or mutated, and runs are bit-identical to before.
+/// </summary>
+public sealed class SizeConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>How strongly relative size scales damage (resource-holding potential). 0 = size does not affect fights.</summary>
+    public double StrengthExponent { get; set; } = 1;
+    /// <summary>Baseline metabolism scales with z^this (0.75 = Kleiber's law).</summary>
+    public double MetabolicExponent { get; set; } = 0.75;
 }
 
 public enum SpatialIndexKind

@@ -14,7 +14,7 @@ internal static class FoodContests
     public static void Resolve(World world, List<Organism> order)
     {
         var config = world.Config;
-        double eatDistance = config.EatDistance;
+        bool sized = config.Size.Enabled;
         int tick = world.Tick;
         bool physical = config.Contest.Mode == ContestMode.Physical;
 
@@ -27,14 +27,17 @@ internal static class FoodContests
                 continue;
 
             // Must have enveloped the food (see EatingConfig.EnvelopFraction), not just touched it.
-            var food = world.NearestFood(eater.Position, eatDistance);
+            // A bigger body envelops from further away (BodySize.EatDistance).
+            var food = world.NearestFood(eater.Position, BodySize.EatDistance(world, eater));
             if (food == null) continue;
 
             Organism? rival = null;
             if (config.Contest.Enabled)
             {
-                rival = world.NearestOrganism(food.Position, config.Eating.ContestRange, other =>
+                // With size on, a rival counts as touching the food within contestRange * its own size.
+                rival = world.NearestOrganism(food.Position, config.Eating.ContestRange * BodySize.MaxScale(world), other =>
                     other != eater
+                    && (!sized || world.Space.Distance(other.Position, food.Position) <= config.Eating.ContestRange * other.Genome.Size)
                     && other.Fight == null
                     && other.LastFoodActionTick != tick
                     && !other.IsForagingPaused(tick)

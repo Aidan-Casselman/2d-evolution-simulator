@@ -780,3 +780,93 @@ public class LifeLogTests
         Assert.Equal(born.Count, died.Count + world.Population);
     }
 }
+
+public class BodySizeTests
+{
+    private static SimConfig SizedEmptyWorld()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Size.Enabled = true;
+        return c;
+    }
+
+    private static readonly HoldWeights AlwaysHold = new(50, 0, 0, 0, 0);
+
+    [Fact]
+    public void SizeOffMeansSizeOneEverywhere()
+    {
+        var config = new SimConfig { Seed = 4 };
+        config.Genes.Size.Initial = 1.5; // ignored while size is off
+        var world = new World(config);
+        Assert.All(world.Organisms, o => Assert.Equal(1.0, o.Genome.Size));
+        Assert.All(world.Organisms, o => Assert.Equal(config.Organism.BodyRadius, BodySize.Radius(world, o)));
+    }
+
+    [Fact]
+    public void BiggerOrganismHitsHarderInAFoodFight()
+    {
+        var config = SizedEmptyWorld();
+        config.Contest.Mode = ContestMode.Physical;
+        config.Contest.Physical.EnergyStrength = 0; // isolate size: damage = 2 * (z_self / z_opp)
+        var world = new World(config);
+        world.AddFood(new Vec2(500, 500));
+        var big = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0, 0, AlwaysHold, default, 2.0), parent: null);
+        var small = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0, 0, AlwaysHold, default, 1.0), parent: null);
+
+        world.Step(); // fight starts
+        world.Step(); // first exchange
+
+        double bigCost = Metabolism.CostPerTick(world, big.Genome), smallCost = Metabolism.CostPerTick(world, small.Genome);
+        Assert.Equal(1.0, 50 - 2 * bigCost - big.Energy, 6);     // took 2 * (1/2)
+        Assert.Equal(4.0, 50 - 2 * smallCost - small.Energy, 6); // took 2 * (2/1)
+    }
+
+    [Fact]
+    public void MetabolismScalesWithSize()
+    {
+        var world = new World(SizedEmptyWorld());
+        var g = new Genome(60, 2, 0, 0, default, default, 2.0);
+        double expected = 0.05 * Math.Pow(2, 0.75) + 0.01 * 2 * 2 * 2 + 0.0005 * 60;
+        Assert.Equal(expected, Metabolism.CostPerTick(world, g), 12);
+    }
+
+    [Fact]
+    public void BiggerBodyEnvelopsFoodFromFurtherAway()
+    {
+        var world = new World(SizedEmptyWorld());
+        var big = world.AddOrganism(new Vec2(0, 0), 0, 50, new Genome(60, 2, 0, 0, default, default, 2.0), parent: null);
+        var normal = world.AddOrganism(new Vec2(0, 0), 0, 50, new Genome(60, 2, 0, 0, default, default, 1.0), parent: null);
+        Assert.Equal(2.0, BodySize.EatDistance(world, normal), 12); // 5 + 3 - 6
+        Assert.Equal(7.0, BodySize.EatDistance(world, big), 12);    // 10 + 3 - 6
+    }
+
+    [Fact]
+    public void ReproductionThresholdAndCostScaleWithSize()
+    {
+        var config = SizedEmptyWorld();
+        config.Mutation.SigmaFraction = 0;
+        var world = new World(config);
+        var parent = world.AddOrganism(new Vec2(500, 500), 0, 190, new Genome(60, 2, 0, 0, default, default, 2.0), parent: null);
+
+        world.Step(); // 190 - metabolism < 200: no split yet
+        Assert.Equal(1, world.Population);
+
+        parent.Energy = 230;
+        world.Step();
+        Assert.Equal(2, world.Population);
+        double afterMetabolism = 230 - Metabolism.CostPerTick(world, parent.Genome);
+        Assert.Equal((afterMetabolism - 20) / 2, parent.Energy, 9); // cost 10 * 2
+    }
+
+    [Fact]
+    public void SizeRangeThatCannotEatIsRejected()
+    {
+        var config = new SimConfig();
+        config.Size.Enabled = true;
+        config.Genes.Size.Min = 0.5; // radius 2.5 < food radius 3: can never envelop food
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}

@@ -59,8 +59,8 @@ internal static class PhysicalContests
         {
             var cfg = world.Config.Contest.Physical;
             double aEnergy = a.Energy, bEnergy = b.Energy;
-            b.TakeDamage(Damage(cfg, aEnergy, bEnergy), world.Tick);
-            a.TakeDamage(Damage(cfg, bEnergy, aEnergy), world.Tick);
+            b.TakeDamage(Damage(cfg, aEnergy, bEnergy) * BodySize.StrengthFactor(world, a, b), world.Tick);
+            a.TakeDamage(Damage(cfg, bEnergy, aEnergy) * BodySize.StrengthFactor(world, b, a), world.Tick);
             fight.Exchanges++;
             world.Stats.FightExchanges++;
 

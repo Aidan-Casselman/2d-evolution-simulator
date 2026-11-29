@@ -28,7 +28,9 @@ public sealed class TimeSeriesLogger : IDisposable
         + "hunters,mean_combat_tendency,sd_combat_tendency,mean_c_bias,mean_c_own_energy,mean_c_opp_energy,mean_c_attacker,"
         + "predation_kills,defender_kills,escapes,attacks_abandoned,"
         // Deaths split by cause (appended); food_fight + predated + killed_by_prey = killed_deaths.
-        + "food_fight_deaths,predated_deaths,killed_by_prey_deaths";
+        + "food_fight_deaths,predated_deaths,killed_by_prey_deaths,"
+        // Body size (appended; 1 everywhere unless size is enabled).
+        + "mean_size,sd_size";
 
     private readonly TextWriter _writer;
 
@@ -84,7 +86,8 @@ public sealed class TimeSeriesLogger : IDisposable
             s.AttacksAbandoned.ToString(CultureInfo.InvariantCulture),
             s.FoodFightDeaths.ToString(CultureInfo.InvariantCulture),
             s.PredatedDeaths.ToString(CultureInfo.InvariantCulture),
-            s.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture)));
+            s.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture),
+            Csv.F(p.Size.Mean), Csv.F(p.Size.StdDev)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -105,7 +108,8 @@ public sealed class PatchLogger : IDisposable
         // Patch depletion and physical contest mode (appended).
         + "active,remaining,owner_wins,intruder_wins,no_winner,mean_fight_tendency,sd_fight_tendency,"
         // Deaths split by cause (appended).
-        + "food_fight_deaths,predated_deaths,killed_by_prey_deaths";
+        + "food_fight_deaths,predated_deaths,killed_by_prey_deaths,"
+        + "mean_size,sd_size";
 
     private readonly TextWriter _writer;
     private List<Organism>[] _buckets = Array.Empty<List<Organism>>();
@@ -164,6 +168,7 @@ public sealed class PatchLogger : IDisposable
         var aggression = GeneStats.Compute(organisms, g => g.Aggression);
         var config = world.Config;
         var fightTendency = GeneStats.Compute(organisms, g => Behaviour.FightTendency(config, g));
+        var size = GeneStats.Compute(organisms, g => g.Size);
         bool depletion = config.Food.Depletion.Enabled;
 
         _writer.WriteLine(string.Join(',',
@@ -194,7 +199,8 @@ public sealed class PatchLogger : IDisposable
             Csv.F(fightTendency.Mean), Csv.F(fightTendency.StdDev),
             c.FoodFightDeaths.ToString(CultureInfo.InvariantCulture),
             c.PredatedDeaths.ToString(CultureInfo.InvariantCulture),
-            c.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture)));
+            c.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture),
+            Csv.F(size.Mean), Csv.F(size.StdDev)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -208,7 +214,7 @@ public sealed class SnapshotLogger : IDisposable
         + "sensing,speed,hawkishness,aggression,"
         // Physical contests, predation and foraging state (appended). h_* = hold weights, c_* = combat weights.
         + "target_prey_id,in_fight,foraging_paused,fight_tendency,combat_tendency,"
-        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration";
+        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size";
 
     private readonly TextWriter _writer;
 
@@ -240,7 +246,7 @@ public sealed class SnapshotLogger : IDisposable
                 o.TargetPreyId.ToString(ic), Csv.B(o.Fight != null), Csv.B(o.IsForagingPaused(world.Tick)),
                 Csv.F(Behaviour.FightTendency(config, g)), Csv.F(Behaviour.CombatTendency(g)),
                 Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
-                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration)));
+                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size)));
         }
     }
 
@@ -318,7 +324,7 @@ public sealed class LifeLogger : IDisposable
 {
     public const string BirthHeader =
         "tick,id,parent_id,generation,x,y,energy,sensing,speed,hawkishness,aggression,"
-        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration";
+        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size";
 
     public const string DeathHeader = "tick,id,cause,age,children,x,y";
 
@@ -351,7 +357,7 @@ public sealed class LifeLogger : IDisposable
                 Csv.F(o.Position.X), Csv.F(o.Position.Y), Csv.F(o.Energy),
                 Csv.F(g.SensingRadius), Csv.F(g.Speed), Csv.F(g.Hawkishness), Csv.F(g.Aggression),
                 Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
-                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration)));
+                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size)));
         }
 
         foreach (var d in world.DeathsThisTick)

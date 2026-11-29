@@ -23,7 +23,11 @@ internal static class Mutation
                 : parent.Hold,
             world.Config.Aggression.Enabled
                 ? MutateHold(parent.Combat, genes.CombatWeights, sigmaFraction, rng)
-                : parent.Combat);
+                : parent.Combat,
+            // Drawn last and only with size on, so runs without size keep their exact RNG sequence.
+            world.Config.Size.Enabled
+                ? MutateGene(parent.Size, genes.Size, sigmaFraction, rng)
+                : parent.Size);
     }
 
     private static HoldWeights MutateHold(HoldWeights w, GeneRange range, double sigmaFraction, SimRandom rng) => new(

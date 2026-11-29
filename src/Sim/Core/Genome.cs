@@ -9,13 +9,15 @@ namespace EvolutionSim.Sim.Core;
 /// <param name="Aggression">How strongly the organism prefers hunting other organisms over food (aggression toggle). 0 = never hunts.</param>
 /// <param name="Hold">Decision weights for physical contests (physical contest mode only).</param>
 /// <param name="Combat">Fight-or-flee decision weights for attacks (aggression toggle only).</param>
+/// <param name="Size">Body size relative to the standard organism (size toggle only; 1 otherwise).</param>
 public readonly record struct Genome(
     double SensingRadius,
     double Speed,
     double Hawkishness,
     double Aggression,
     HoldWeights Hold = default,
-    HoldWeights Combat = default)
+    HoldWeights Combat = default,
+    double Size = 1)
 {
     public static Genome CreateInitial(SimConfig config, SimRandom rng)
     {
@@ -43,7 +45,8 @@ public readonly record struct Genome(
             hawkishness,
             genes.Aggression.Initial,
             hold,
-            combat);
+            combat,
+            config.Size.Enabled ? genes.Size.Initial : 1);
     }
 }
 
