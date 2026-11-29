@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import json
 import math
 import statistics as st
@@ -48,6 +49,21 @@ PHYSICAL_TYPES = ["Hawk", "Dove", "Bourgeois", "AntiBourg"]
 MATRIX_TYPES = ["Hawk", "Dove"]
 ATTACKER_TYPES = ["Press", "Quit"]
 DEFENDER_TYPES = ["FightBack", "Flee"]
+
+
+def find_log(run: Path, name: str) -> Path | None:
+    """A run's log, plain (x.csv) or gzip-compressed by run_batch.py (x.csv.gz)."""
+    for candidate in (run / name, run / (name + ".gz")):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def open_log(path: Path):
+    """Open a plain or .gz CSV log as text."""
+    if path.suffix == ".gz":
+        return gzip.open(path, "rt", newline="", encoding="utf-8")
+    return path.open(newline="", encoding="utf-8")
 
 
 # ----------------------------------------------------------------------------- typing
@@ -107,8 +123,8 @@ def fmt(m: float, ci: float, digits: int = 1) -> str:
 
 def load_run(run: Path, late: float) -> dict | None:
     """Per-run cell observations for the late part of the run."""
-    contests_path, births_path = run / "contests.csv", run / "births.csv"
-    if not contests_path.exists() or not births_path.exists():
+    contests_path, births_path = find_log(run, "contests.csv"), find_log(run, "births.csv")
+    if contests_path is None or births_path is None:
         return None
 
     config = json.loads((run / "config.resolved.json").read_text())
@@ -117,7 +133,7 @@ def load_run(run: Path, late: float) -> dict | None:
     cutoff = summary["ticksRun"] * (1 - late)
 
     genomes: dict[int, dict] = {}
-    with births_path.open(newline="") as f:
+    with open_log(births_path) as f:
         for row in csv.DictReader(f):
             genomes[int(row["id"])] = {k: float(v) for k, v in row.items() if k not in ("tick", "id", "parent_id", "generation")}
 
@@ -127,7 +143,7 @@ def load_run(run: Path, late: float) -> dict | None:
     # cell -> list of (payoff, died)
     food: dict[tuple[str, str], list[tuple[float, bool]]] = defaultdict(list)
     attack: dict[tuple[str, str], list[tuple[float, float, bool, bool]]] = defaultdict(list)
-    with contests_path.open(newline="") as f:
+    with open_log(contests_path) as f:
         for row in csv.DictReader(f):
             if int(row["tick"]) < cutoff:
                 continue
@@ -145,9 +161,9 @@ def load_run(run: Path, late: float) -> dict | None:
 
     # Type frequencies of the living population in the late part of the run (organisms.csv snapshots).
     freq: dict[str, float] = defaultdict(float)
-    snapshots = run / "organisms.csv"
-    if snapshots.exists():
-        with snapshots.open(newline="") as f:
+    snapshots = find_log(run, "organisms.csv")
+    if snapshots is not None:
+        with open_log(snapshots) as f:
             rows = [r for r in csv.DictReader(f) if int(r["tick"]) >= cutoff]
         for r in rows:
             g = genomes.get(int(r["id"]))

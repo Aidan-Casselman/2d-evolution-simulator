@@ -56,6 +56,24 @@ python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.
 
 The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) was measured in the original 1000×1000 world with 8 patches. The config now inherits the 2000×2000 defaults; add `--set world.width=1000 --set world.height=1000 --set food.patchCount=8 --set food.spawnRate=1.5 --set food.maxFood=500 --set food.initialFood=200 --set organism.initialPopulation=100 --set organism.maxPopulation=1000` to reproduce it exactly.
 
+## Headline experiments
+
+[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the four experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, 870 runs, a few minutes on a desktop, about 2 GB of compressed logs under `results/final/`):
+
+```
+python experiments/scripts/run_experiments.py
+```
+
+| | Tests | Config | Conditions |
+|---|---|---|---|
+| E1 validation | H1 | `validation_hawkdove.json` | uniform vs 32 patches × starting hawk share 10/50/90% |
+| E2 ablation | H2 | `ablation_matrix.json` (matrix contests, evolving hawkishness, nothing else) | baseline, + evolving speed and sensing, + patch depletion, + digestion pause, all three |
+| E2b ablation | H2 | `ablation_matrix.json` with 1% mutation and founders at V/C | same five conditions as E2 |
+| E3 ladder | H4 | `full.json` (physical contests, predation, body size) | physical only, + predation, + size, + both |
+| E4 environment | H3 | `full.json` | food spawn rate 1.5 / 3 / 4.5 × uniform / 8 / 32 patches |
+
+Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs) and `egta.txt` / `egta.json` (the game analysis below). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain).
+
 ## Analysis: which game are they playing?
 
 [analysis/egta.py](analysis/egta.py) runs an empirical game-theoretic analysis on a batch or a single run (standard library only). It needs the contest log, so run batches with `--contest-log`:

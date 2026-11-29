@@ -2,7 +2,7 @@
 """Run many seeded simulations in parallel and collect their summaries.
 
 Builds the Runner once (Release), then launches one process per (condition, seed).
-Conditions are every config file crossed with every combination of --sweep values.
+Conditions are every config file x every --variant x every combination of --sweep values.
 
 Examples (from the repo root):
 
@@ -14,6 +14,11 @@ Examples (from the repo root):
         --name scarcity_clumping --seeds 1-30 \
         --sweep food.patchCount=0,8 --sweep food.spawnRate=1.0,1.5,2.0
 
+    # Named conditions that are not a full cross-product (ablations): label:key=value,key=value
+    python experiments/scripts/run_batch.py experiments/configs/full.json --name ladder --seeds 1-30 \
+        --variant "physical:aggression.enabled=false,size.enabled=false" \
+        --variant "predation:size.enabled=false"
+
 Output layout:
 
     results/<name>/
@@ -24,6 +29,9 @@ Output layout:
 Runs whose summary.json already exists are skipped, so an interrupted batch can be
 resumed by running the same command again (use --force to redo them).
 
+The large per-run logs (contests, births, deaths, organisms, patches) are gzip-compressed after
+each run (--no-gzip to keep them plain); summarize_batch.py and analysis/egta.py read either form.
+
 Standard library only, so it runs anywhere Python 3.9+ does.
 """
 
@@ -32,10 +40,12 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import gzip
 import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -75,6 +85,38 @@ def parse_sweep(text: str) -> tuple[str, list[str]]:
     return key.strip(), values_list
 
 
+def parse_variant(text: str) -> tuple[str, dict[str, str]]:
+    """'nopred:aggression.enabled=false,size.enabled=true' -> ('nopred', {...}). 'baseline:' has no overrides."""
+    if ":" not in text:
+        raise argparse.ArgumentTypeError(f"variant '{text}' must look like label:key=value,key=value")
+    label, rest = text.split(":", 1)
+    if not label.strip():
+        raise argparse.ArgumentTypeError(f"variant '{text}' needs a label")
+    sets = {}
+    for part in (p.strip() for p in rest.split(",")):
+        if not part:
+            continue
+        if "=" not in part:
+            raise argparse.ArgumentTypeError(f"variant '{text}': '{part}' must look like key=value")
+        key, value = part.split("=", 1)
+        sets[key.strip()] = value.strip()
+    return label.strip(), sets
+
+
+GZIP_LOGS = ["contests.csv", "births.csv", "deaths.csv", "organisms.csv", "patches.csv"]
+
+
+def gzip_logs(out_dir: Path) -> None:
+    """Compress the big per-run logs in place (x.csv -> x.csv.gz)."""
+    for name in GZIP_LOGS:
+        src = out_dir / name
+        if not src.exists():
+            continue
+        with src.open("rb") as fin, gzip.open(out_dir / (name + ".gz"), "wb", compresslevel=6) as fout:
+            shutil.copyfileobj(fin, fout)
+        src.unlink()
+
+
 def safe_name(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text)
 
@@ -98,20 +140,24 @@ def build_runner() -> None:
         sys.exit("Runner build failed.")
 
 
-def make_conditions(configs: list[Path], sweeps: list[tuple[str, list[str]]]) -> list[dict]:
+def make_conditions(configs: list[Path], sweeps: list[tuple[str, list[str]]],
+                    variants: list[tuple[str, dict[str, str]]]) -> list[dict]:
+    """Every config x every variant x every combination of sweep values."""
     keys = [k for k, _ in sweeps]
     combos = list(itertools.product(*[values for _, values in sweeps])) or [()]
     conditions = []
     for config in configs:
-        for combo in combos:
-            assignments = dict(zip(keys, combo))
-            name = config.stem + "".join(f"__{k}-{v}" for k, v in assignments.items())
-            conditions.append({"name": safe_name(name), "config": config, "sweep": assignments})
+        for label, variant_sets in (variants or [("", {})]):
+            for combo in combos:
+                assignments = dict(zip(keys, combo))
+                name = config.stem + (f"__{label}" if label else "") + "".join(f"__{k}-{v}" for k, v in assignments.items())
+                conditions.append({"name": safe_name(name), "config": config, "variant": label,
+                                   "sets": {**variant_sets, **assignments}, "sweep": assignments})
     return conditions
 
 
 def run_one(condition: dict, seed: int, out_root: Path, fixed_sets: list[str],
-            contest_log: bool, force: bool) -> dict:
+            contest_log: bool, force: bool, compress: bool) -> dict:
     out_dir = out_root / condition["name"] / f"seed_{seed}"
     summary_path = out_dir / "summary.json"
     if summary_path.exists() and not force:
@@ -122,7 +168,7 @@ def run_one(condition: dict, seed: int, out_root: Path, fixed_sets: list[str],
            "--out", str(out_dir), "--quiet"]
     for assignment in fixed_sets:
         cmd += ["--set", assignment]
-    for key, value in condition["sweep"].items():
+    for key, value in condition["sets"].items():
         cmd += ["--set", f"{key}={value}"]
     if contest_log:
         cmd.append("--contest-log")
@@ -131,6 +177,8 @@ def run_one(condition: dict, seed: int, out_root: Path, fixed_sets: list[str],
     if result.returncode != 0 or not summary_path.exists():
         (out_dir / "error.log").write_text(" ".join(cmd) + "\n\n" + result.stdout + result.stderr)
         return {"status": "failed", "summary": None, "out": out_dir}
+    if compress:
+        gzip_logs(out_dir)
     return {"status": "ok", "summary": json.loads(summary_path.read_text()), "out": out_dir}
 
 
@@ -153,6 +201,8 @@ def main() -> int:
                         help="seed list, e.g. 1-30 or 1,2,5 (default 1-10)")
     parser.add_argument("--sweep", type=parse_sweep, action="append", default=[],
                         help="section.key=v1,v2,... (repeatable; all combinations are run)")
+    parser.add_argument("--variant", type=parse_variant, action="append", default=[],
+                        help="named condition label:key=value,... (repeatable; crossed with configs and sweeps)")
     parser.add_argument("--set", dest="sets", action="append", default=[],
                         help="section.key=value applied to every run (repeatable)")
     parser.add_argument("--name", help="batch folder name under results/ (default: timestamp)")
@@ -161,6 +211,7 @@ def main() -> int:
     parser.add_argument("--contest-log", action="store_true", help="write contests.csv for every run")
     parser.add_argument("--force", action="store_true", help="re-run runs that already have a summary.json")
     parser.add_argument("--no-build", action="store_true", help="skip building the Runner")
+    parser.add_argument("--no-gzip", action="store_true", help="keep the large logs uncompressed")
     args = parser.parse_args()
 
     configs = [c if c.is_absolute() else (Path.cwd() / c) for c in args.configs]
@@ -177,7 +228,7 @@ def main() -> int:
     if not RUNNER_DLL.exists():
         sys.exit(f"Runner not found at {RUNNER_DLL}. Build it or drop --no-build.")
 
-    conditions = make_conditions(configs, args.sweep)
+    conditions = make_conditions(configs, args.sweep, args.variant)
     jobs = [(c, s) for c in conditions for s in args.seeds]
 
     manifest = {
@@ -187,7 +238,8 @@ def main() -> int:
         "seeds": args.seeds,
         "sets": args.sets,
         "sweeps": {k: v for k, v in args.sweep},
-        "conditions": [{"name": c["name"], "config": str(c["config"]), "sweep": c["sweep"]} for c in conditions],
+        "conditions": [{"name": c["name"], "config": str(c["config"]), "variant": c["variant"],
+                        "sets": c["sets"], "sweep": c["sweep"]} for c in conditions],
     }
     (out_root / "batch.json").write_text(json.dumps(manifest, indent=2))
     if manifest["git"]["dirty"]:
@@ -200,7 +252,7 @@ def main() -> int:
     failed = 0
     start = time.time()
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        futures = {pool.submit(run_one, c, s, out_root, args.sets, args.contest_log, args.force): (c, s)
+        futures = {pool.submit(run_one, c, s, out_root, args.sets, args.contest_log, args.force, not args.no_gzip): (c, s)
                    for c, s in jobs}
         for done, future in enumerate(as_completed(futures), 1):
             condition, seed = futures[future]
@@ -218,7 +270,7 @@ def main() -> int:
             print(f"{label}: pop {summary.get('finalPopulation')} hawk {hawk_text}"
                   f"{' EXTINCT' if summary.get('extinct') else ''}{note}", flush=True)
 
-            row = {"condition": condition["name"], "config": condition["config"].stem}
+            row = {"condition": condition["name"], "config": condition["config"].stem, "variant": condition["variant"]}
             row.update({f"sweep:{k}": v for k, v in condition["sweep"].items()})
             row.update({k: v for k, v in summary.items() if k not in ("config", "overrides")})
             rows.append(row)
