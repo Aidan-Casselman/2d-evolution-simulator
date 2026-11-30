@@ -470,7 +470,8 @@ public partial class SimViewer : Node2D
         }
         sb.AppendLine(string.Format(ic, "speed {0:F2} ± {1:F2}   sensing {2:F1} ± {3:F1}{4}",
             p.Speed.Mean, p.Speed.StdDev, p.Sensing.Mean, p.Sensing.StdDev,
-            _config.Size.Enabled ? string.Format(ic, "   size {0:F2} ± {1:F2}", p.Size.Mean, p.Size.StdDev) : ""));
+            (_config.Size.Enabled ? string.Format(ic, "   size {0:F2} ± {1:F2}", p.Size.Mean, p.Size.StdDev) : "")
+            + (_config.Diet.Enabled ? string.Format(ic, "   diet {0:F2} ± {1:F2} (0 plants, 1 meat)", p.Diet.Mean, p.Diet.StdDev) : "")));
         if (Predation)
         {
             sb.AppendLine(string.Format(ic, "predation ON   aggression {0:F3} ± {1:F3}   hunting now {2}   P(fight back) {3:F3} ± {4:F3}",
@@ -505,7 +506,8 @@ public partial class SimViewer : Node2D
             sb.AppendLine();
             sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}{5}",
                 selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount,
-                _config.Size.Enabled ? string.Format(ic, "  size {0:F2}", g.Size) : ""));
+                (_config.Size.Enabled ? string.Format(ic, "  size {0:F2}", g.Size) : "")
+                + (_config.Diet.Enabled ? string.Format(ic, "  diet {0:F2}", g.Diet) : "")));
             int patch = _world.PatchIndexOf(selected.Position);
             sb.AppendLine(string.Format(ic, "energy {0:F1}   patch {1}   target {2}",
                 selected.Energy,

@@ -58,7 +58,7 @@ The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) wa
 
 ## Headline experiments
 
-[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the four experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, 870 runs, a few minutes on a desktop, about 2 GB of compressed logs under `results/final/`):
+[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the four experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, 1320 runs, a few minutes on a desktop, about 2 GB of compressed logs under `results/final/`):
 
 ```
 python experiments/scripts/run_experiments.py
@@ -69,10 +69,13 @@ python experiments/scripts/run_experiments.py
 | E1 validation | H1 | `validation_hawkdove.json` | uniform vs 32 patches × starting hawk share 10/50/90% |
 | E2 ablation | H2 | `ablation_matrix.json` (matrix contests, evolving hawkishness, nothing else) | baseline, + evolving speed and sensing, + patch depletion, + digestion pause, all three |
 | E2b ablation | H2 | `ablation_matrix.json` with 1% mutation and founders at V/C | same five conditions as E2 |
+| E2c ablation | H2 | as E2b, but only hawkishness at 1% (`genes.hawkishness.sigmaFraction`); speed and sensing keep 5% | same five conditions |
 | E3 ladder | H4 | `full.json` (physical contests, predation, body size) | physical only, + predation, + size, + both |
 | E4 environment | H3 | `full.json` | food spawn rate 1.5 / 3 / 4.5 × uniform / 8 / 32 patches |
+| E5 diet | H4 | `full.json` + `diet.enabled` | herbivore founders, generalist founders, convex trade-off, diet without size |
+| E5b diet | H4 | as E5 with `aggression.killValue=Prey` (energy-conserving) | meat efficiency 0.5 / 0.8 / 1 × herbivore or generalist founders |
 
-Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs) and `egta.txt` / `egta.json` (the game analysis below). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain).
+Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain).
 
 ## Analysis: which game are they playing?
 
@@ -121,5 +124,8 @@ Notable knobs beyond the decisions doc:
 - `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, pure red is reserved for predation: a red line from hunter to prey (lingers through chases), red death markers, and a thin red outline on genomes with aggression >= 0.2.
 - `contest.mode`: `physical` (default.json: multi-tick fights, evolved hold-or-leave weights, no payoff table) or `matrix` (textbook Hawk-Dove, for validation; the built-in default). Physical-mode tuning lives in `contest.physical` and the weight range in `genes.holdWeights`.
 - `size.enabled`: evolvable body size (gene `genes.size`, 0.7–2, 1 = the standard organism; off by default, and runs with it off are bit-identical to before). Radius scales with size, so bigger bodies envelop food and reach prey from further; damage dealt is multiplied by (own size / opponent size)^`size.strengthExponent` (1); a kill is worth the prey's size times as much. Costs: baseline metabolism × size^`size.metabolicExponent` (0.75, Kleiber), movement cost × size, and reproduction threshold and cost × size. All of it lives in `src/Sim/Rules/BodySize.cs`.
+- `diet.enabled`: evolvable diet (gene `genes.diet`, 0 = herbivore, 1 = carnivore; off by default, bit-identical when off). Energy from a food item is multiplied by (1 − diet)^`diet.shape` and energy from a kill by diet^`diet.shape` (shape 1 = linear trade-off; > 1 favours specialists). Lives in `src/Sim/Rules/Diet.cs`.
+- `aggression.killValue`: `Fixed` (default: a kill is worth `killEnergyMultiplier` × food value × prey size) or `Prey` (energy-conserving: `killEnergyMultiplier`, an efficiency ≤ 1, × what the prey actually held, i.e. its energy when the attack began plus the reproduction cost of its body), so a well-fed or large prey is worth more but a kill never creates energy (a test checks this on every kill).
+- `genes.<gene>.sigmaFraction`: optional per-gene mutation rate (fraction of the gene's range), overriding `mutation.sigmaFraction`.
 - `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
 - `genes.<gene>.mutate`: turn mutation off per gene.

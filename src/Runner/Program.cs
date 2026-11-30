@@ -129,6 +129,8 @@ public static class Program
             finalMeanSensing = NullIfNaN(summary.Sensing.Mean),
             sizeEnabled = config.Size.Enabled,
             finalMeanSize = NullIfNaN(summary.Size.Mean),
+            dietEnabled = config.Diet.Enabled,
+            finalMeanDiet = NullIfNaN(summary.Diet.Mean),
             essPrediction = config.Contest.FightCost > 0 ? Math.Min(1.0, config.Food.Value / config.Contest.FightCost) : 1.0,
             births = stats.Births,
             starvationDeaths = stats.StarvationDeaths,

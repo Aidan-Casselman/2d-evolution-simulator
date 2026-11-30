@@ -27,7 +27,11 @@ internal static class Mutation
             // Drawn last and only with size on, so runs without size keep their exact RNG sequence.
             world.Config.Size.Enabled
                 ? MutateGene(parent.Size, genes.Size, sigmaFraction, rng)
-                : parent.Size);
+                : parent.Size,
+            // Also drawn only when enabled, after size, so runs without diet keep their RNG sequence.
+            world.Config.Diet.Enabled
+                ? MutateGene(parent.Diet, genes.Diet, sigmaFraction, rng)
+                : parent.Diet);
     }
 
     private static HoldWeights MutateHold(HoldWeights w, GeneRange range, double sigmaFraction, SimRandom rng) => new(
@@ -39,8 +43,10 @@ internal static class Mutation
 
     private static double MutateGene(double value, GeneRange range, double sigmaFraction, SimRandom rng)
     {
-        if (!range.Mutate || sigmaFraction <= 0) return value;
-        double sigma = sigmaFraction * (range.Max - range.Min);
+        // A gene's own sigmaFraction, if set, overrides the global one (per-gene mutation rates).
+        double fraction = range.SigmaFraction ?? sigmaFraction;
+        if (!range.Mutate || fraction <= 0) return value;
+        double sigma = fraction * (range.Max - range.Min);
         return range.Clamp(value + rng.NextGaussian() * sigma);
     }
 }

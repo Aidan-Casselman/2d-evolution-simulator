@@ -33,6 +33,7 @@ LATE_TRAITS = [
     ("mean_speed", "speed"),
     ("mean_sensing", "sensing"),
     ("mean_size", "size"),
+    ("mean_diet", "diet"),
 ]
 
 DEATH_FIELDS = [

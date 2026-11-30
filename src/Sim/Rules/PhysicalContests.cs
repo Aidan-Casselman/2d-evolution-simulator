@@ -106,7 +106,7 @@ internal static class PhysicalContests
             food.Consumed = true;
             world.Stats.FoodEaten++;
             patch.FoodEaten++;
-            winner.Energy += world.Config.Food.Value;
+            winner.Energy += Diet.PlantGain(world, winner, world.Config.Food.Value);
             winner.LastFoodActionTick = tick;
             FoodContests.StartDigesting(world, winner);
         }

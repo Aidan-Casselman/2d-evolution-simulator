@@ -13,14 +13,21 @@ Experiments (each condition x every seed; see docs/decisions.md for the hypothes
                        Attributes the fall of the hawk share below V/C to a specific mechanism.
   E2b ablation    H2   As E2, but 1% mutation (instead of 5%) and every founder starting at V/C, so the
                        baseline sits at the ESS (5% mutation drags a heritable mixed strategy away from it).
+  E2c ablation    H2   As E2b for hawkishness only (1%, start at V/C); speed and sensing keep 5% mutation so
+                       they can evolve. The clean test of whether evolving movement pulls escalation off V/C.
   E3 ladder       H4   Full physical model: physical fights only, + predation, + body size, + both.
   E4 environment  H3   Full model (physical, predation, size) over food scarcity (spawn rate 1.5 / 3 / 4.5)
                        x clumping (uniform / 8 / 32 patches).
+  E5 diet         H4   Full model + evolvable diet (plants vs meat trade-off): founders herbivores; founders
+                       generalists; a convex trade-off that favours specialists; and diet without body size.
+  E5b diet        H4   As E5 with an energy-conserving kill value (aggression.killValue=Prey: what the prey held),
+                       meat efficiency 0.5 / 0.8 / 1 x herbivore or generalist founders.
 
 For each experiment it writes, under <out>/<experiment>/:
   the usual run_batch.py output (one folder per condition and seed, batch_summary.csv, batch.json),
   summary.txt (summarize_batch.py: traits, deaths by cause, contest counts per condition, with CIs),
-  egta.txt and egta.json (analysis/egta.py: payoff matrices, game classification, ESS, replicator dynamics).
+  egta.txt and egta.json (analysis/egta.py: payoff matrices, game classification, ESS, replicator dynamics),
+  niche.txt and niche.json (analysis/niche.py: diet specialisation, size/aggression/diet correlations).
 
 Re-running the same command skips finished runs, so an interrupted run can be resumed.
 Standard library only.
@@ -74,6 +81,21 @@ EXPERIMENTS: dict[str, dict] = {
             "all:genes.speed.mutate=true,genes.sensingRadius.mutate=true,food.depletion.enabled=true,eating.digestTicks=10",
         ],
     },
+    "E2c": {
+        # The clean H2 test: hawkishness at 1% mutation starting at V/C (so the baseline sits at the ESS), while
+        # speed and sensing keep the normal 5% (so the movement traits can actually evolve).
+        "name": "E2c_ablation_pergene",
+        "config": "ablation_matrix.json",
+        "sets": ["genes.hawkishness.sigmaFraction=0.01", "genes.hawkishnessInit=Fixed", "genes.hawkishness.initial=0.667"],
+        "sweeps": [],
+        "variants": [
+            "baseline:",
+            "traits:genes.speed.mutate=true,genes.sensingRadius.mutate=true",
+            "depletion:food.depletion.enabled=true",
+            "digestion:eating.digestTicks=10",
+            "all:genes.speed.mutate=true,genes.sensingRadius.mutate=true,food.depletion.enabled=true,eating.digestTicks=10",
+        ],
+    },
     "E3": {
         "name": "E3_ladder",
         "config": "full.json",
@@ -91,6 +113,27 @@ EXPERIMENTS: dict[str, dict] = {
         "config": "full.json",
         "sets": [],
         "sweeps": ["food.spawnRate=1.5,3,4.5", "food.patchCount=0,8,32"],
+        "variants": [],
+    },
+    "E5": {
+        "name": "E5_diet",
+        "config": "full.json",
+        "sets": ["diet.enabled=true"],
+        "sweeps": [],
+        "variants": [
+            "herbivore_start:",
+            "generalist_start:genes.diet.initial=0.5",
+            "specialist_tradeoff:diet.shape=2",
+            "no_size:size.enabled=false",
+        ],
+    },
+    "E5b": {
+        # As E5, but a kill is worth what the prey actually held (energy when the attack began + the reproduction
+        # cost of its body), times a meat efficiency <= 1, from herbivore and from generalist founders.
+        "name": "E5b_diet_conserving",
+        "config": "full.json",
+        "sets": ["diet.enabled=true", "aggression.killValue=Prey"],
+        "sweeps": ["aggression.killEnergyMultiplier=0.5,0.8,1", "genes.diet.initial=0,0.5"],
         "variants": [],
     },
 }
@@ -146,7 +189,8 @@ def main() -> int:
 
         run([sys.executable, str(SCRIPTS / "summarize_batch.py"), str(out)], out / "summary.txt")
         run([sys.executable, str(REPO_ROOT / "analysis" / "egta.py"), str(out)], out / "egta.txt")
-        print(f"  wrote {out / 'summary.txt'} and {out / 'egta.txt'}")
+        run([sys.executable, str(REPO_ROOT / "analysis" / "niche.py"), str(out)], out / "niche.txt")
+        print(f"  wrote summary.txt, egta.txt and niche.txt in {out}")
 
     print(f"\nAll done in {time.time() - start:.0f}s.")
     return 0

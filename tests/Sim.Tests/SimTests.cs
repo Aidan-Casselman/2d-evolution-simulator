@@ -870,3 +870,231 @@ public class BodySizeTests
         Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }
+
+public class PerGeneMutationTests
+{
+    [Fact]
+    public void GeneSigmaOverridesGlobalRate()
+    {
+        var config = new SimConfig();
+        config.Organism.InitialPopulation = 0;
+        config.Food.InitialFood = 0;
+        config.Food.SpawnRate = 0;
+        config.Mutation.SigmaFraction = 0.05;
+        config.Genes.Speed.SigmaFraction = 0;       // frozen despite the 5% global rate
+        config.Genes.Hawkishness.SigmaFraction = 0.2; // much larger than global
+        var world = new World(config);
+        var parent = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0.5, 0), parent: null);
+
+        var children = Enumerable.Range(0, 400).Select(_ => Mutation.Mutate(parent.Genome, world)).ToList();
+
+        Assert.All(children, c => Assert.Equal(2.0, c.Speed));
+        double hawkSd = Math.Sqrt(children.Average(c => (c.Hawkishness - 0.5) * (c.Hawkishness - 0.5)));
+        double sensingSd = Math.Sqrt(children.Average(c => (c.SensingRadius - 60) * (c.SensingRadius - 60)));
+        Assert.InRange(hawkSd, 0.15, 0.25);          // ~0.2 * range 1 (a little less from clamping)
+        Assert.InRange(sensingSd / 130, 0.04, 0.06); // global 5% of range 130
+    }
+}
+
+public class DietTests
+{
+    private static SimConfig DietEmptyWorld(double shape = 1)
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Diet.Enabled = true;
+        c.Diet.Shape = shape;
+        return c;
+    }
+
+    [Fact]
+    public void DietOffMeansNoTradeOff()
+    {
+        var config = new SimConfig { Seed = 4 };
+        config.Genes.Diet.Initial = 0.8; // ignored while diet is off
+        var world = new World(config);
+        Assert.All(world.Organisms, o => Assert.Equal(0.0, o.Genome.Diet));
+        var o = world.Organisms[0];
+        Assert.Equal(20.0, Diet.PlantGain(world, o, 20));
+        Assert.Equal(40.0, Diet.MeatGain(world, o, 40));
+    }
+
+    [Theory]
+    [InlineData(0.0, 1.0, 20.0, 0.0)]   // herbivore: all of the plant, none of the meat
+    [InlineData(1.0, 1.0, 0.0, 40.0)]   // carnivore: the reverse
+    [InlineData(0.5, 1.0, 10.0, 20.0)]  // linear trade-off: half of each
+    [InlineData(0.5, 2.0, 5.0, 10.0)]   // convex trade-off: generalists get a quarter of each
+    public void GainsFollowTheTradeOff(double diet, double shape, double plant, double meat)
+    {
+        var world = new World(DietEmptyWorld(shape));
+        var o = world.AddOrganism(new Vec2(0, 0), 0, 50, new Genome(60, 2, 0, 0, Diet: diet), parent: null);
+        Assert.Equal(plant, Diet.PlantGain(world, o, 20), 12);
+        Assert.Equal(meat, Diet.MeatGain(world, o, 40), 12);
+    }
+
+    [Fact]
+    public void EatingFoodUsesPlantEfficiency()
+    {
+        var world = new World(DietEmptyWorld());
+        world.AddFood(new Vec2(500, 500));
+        var o = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0, 0, Diet: 0.75), parent: null);
+        world.Step();
+        double cost = 0.05 + 0.01 * 4 + 0.0005 * 60;
+        Assert.Equal(50 - cost + 20 * 0.25, o.Energy, 9);
+    }
+
+    [Fact]
+    public void CarnivoreGainsMeatFromAKill()
+    {
+        var config = DietEmptyWorld();
+        config.Contest.Mode = ContestMode.Physical;
+        config.Aggression.Enabled = true;
+        var world = new World(config);
+        var alwaysFight = new HoldWeights(50, 0, 0, 0, 0);
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, new Genome(60, 2, 0, 1, default, alwaysFight, Diet: 1.0), parent: null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 3, new Genome(60, 2, 0, 0, default, alwaysFight), parent: null);
+
+        double before = 0;
+        for (int i = 0; i < 10 && prey.Alive; i++)
+        {
+            before = hunter.Energy;
+            world.Step();
+        }
+
+        Assert.False(prey.Alive);
+        Assert.Equal(DeathCause.Predated, prey.DeathCause);
+        // The tick of the kill: lost some energy to damage/metabolism, gained the full 2V = 40 of meat.
+        Assert.InRange(hunter.Energy - before, 30, 40);
+    }
+
+    [Fact]
+    public void DietRangeOutsideZeroOneIsRejected()
+    {
+        var config = new SimConfig();
+        config.Genes.Diet.Max = 1.5;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}
+
+public class KillValueTests
+{
+    private static World PredationWorld(KillValueMode mode, double multiplier, bool size = false)
+    {
+        var config = new SimConfig();
+        config.Organism.InitialPopulation = 0;
+        config.Food.InitialFood = 0;
+        config.Food.SpawnRate = 0;
+        config.Contest.Mode = ContestMode.Physical;
+        config.Aggression.Enabled = true;
+        config.Aggression.KillValue = mode;
+        config.Aggression.KillEnergyMultiplier = multiplier;
+        config.Size.Enabled = size;
+        return new World(config);
+    }
+
+    [Theory]
+    [InlineData(KillValueMode.Fixed, 2.0, 40.0)] // 2 x V, whatever the prey carried
+    [InlineData(KillValueMode.Prey, 1.0, 22.0)]  // 1 x (12 energy when the attack began + reproduction cost 10)
+    [InlineData(KillValueMode.Prey, 0.5, 11.0)]
+    public void MeatValueFollowsTheMode(KillValueMode mode, double multiplier, double meat)
+    {
+        var world = PredationWorld(mode, multiplier);
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, new Genome(60, 2, 0, 1), parent: null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 12, new Genome(60, 2, 0, 0), parent: null);
+        var fight = new Fight(FightKind.Attack, hunter, prey, food: null, startTick: 0);
+        prey.Energy = 0; // dead: the value comes from what it carried when the attack began
+
+        Assert.Equal(meat, Aggression.MeatValue(world, fight, prey), 9);
+    }
+
+    [Fact]
+    public void BigPreyIsWorthMoreInPreyMode()
+    {
+        var world = PredationWorld(KillValueMode.Prey, 1.0, size: true);
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, new Genome(60, 2, 0, 1), parent: null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 30, new Genome(60, 2, 0, 0, Size: 2.0), parent: null);
+        var fight = new Fight(FightKind.Attack, hunter, prey, food: null, startTick: 0);
+        Assert.Equal(30 + 20.0, Aggression.MeatValue(world, fight, prey), 9); // 30 carried + reproduction cost 10 x size 2
+    }
+
+    [Fact]
+    public void HunterGainsPreyModeMeatInARealKill()
+    {
+        var world = PredationWorld(KillValueMode.Prey, 1.0);
+        var alwaysFight = new HoldWeights(50, 0, 0, 0, 0);
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 30, new Genome(60, 2, 0, 1, default, alwaysFight), parent: null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 12, new Genome(60, 2, 0, 0, default, alwaysFight), parent: null);
+
+        double gained = 0;
+        for (int i = 0; i < 20 && prey.Alive; i++)
+        {
+            double before = hunter.Energy;
+            world.Step();
+            if (!prey.Alive) gained = hunter.Energy - before;
+        }
+
+        Assert.False(prey.Alive);
+        // The prey had about 12 when the attack began (less a tick of metabolism): meat is about 12 + 10,
+        // minus at most one hit of damage and one tick of metabolism on the kill tick.
+        Assert.InRange(gained, 10, 22);
+    }
+}
+
+public class EnergyConservationTests
+{
+    /// <summary>
+    /// Prey mode must never create energy: on every kill, the hunter's net energy change over the attack
+    /// (meat minus the damage and metabolism it paid while fighting) can be at most what the prey actually
+    /// held, i.e. its energy when the attack began plus the reproduction cost paid to build its body.
+    /// (A global "total energy <= founders + plants" bound is too loose to catch this: metabolism destroys
+    /// far more energy than a flawed meat rule creates.)
+    /// </summary>
+    [Theory]
+    [InlineData(1.0, true, true)]
+    [InlineData(1.0, false, false)]
+    [InlineData(0.5, true, false)]
+    public void PreyModeNeverCreatesEnergy(double efficiency, bool diet, bool size)
+    {
+        var config = new SimConfig { Seed = 21 };
+        config.Contest.Mode = ContestMode.Physical;
+        config.Aggression.Enabled = true;
+        config.Aggression.KillValue = KillValueMode.Prey;
+        config.Aggression.KillEnergyMultiplier = efficiency;
+        config.Genes.Aggression.Initial = 0.6;
+        config.Diet.Enabled = diet;
+        config.Genes.Diet.Initial = diet ? 1.0 : 0; // carnivores digest meat fully: the strictest case
+        config.Size.Enabled = size;
+        var world = new World(config);
+
+        var genomes = world.BirthsThisTick.ToDictionary(o => o.Id, o => o.Genome);
+        int kills = 0;
+        for (int i = 0; i < 3000; i++)
+        {
+            world.Step();
+            foreach (var o in world.BirthsThisTick) genomes[o.Id] = o.Genome;
+            foreach (var r in world.ContestsThisTick)
+            {
+                if (r.Kind != ContestKind.Attack || r.WinnerId < 0) continue;
+                bool attackerWon = r.WinnerId == r.AId;
+                double killerGain = attackerWon ? r.APayoff : r.BPayoff;
+                double preyStart = attackerWon ? r.BStartEnergy : r.AStartEnergy;
+                double preySize = size ? genomes[attackerWon ? r.BId : r.AId].Size : 1;
+                double held = preyStart + config.Reproduction.Cost * preySize;
+                Assert.True(killerGain <= held + 1e-9, $"tick {r.Tick}: hunter gained {killerGain:F2} > prey held {held:F2}");
+                kills++;
+            }
+        }
+        Assert.True(kills > 0); // the rule was actually exercised
+    }
+
+    [Fact]
+    public void PreyModeEfficiencyAboveOneIsRejected()
+    {
+        var config = new SimConfig();
+        config.Aggression.KillValue = KillValueMode.Prey;
+        config.Aggression.KillEnergyMultiplier = 2;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}

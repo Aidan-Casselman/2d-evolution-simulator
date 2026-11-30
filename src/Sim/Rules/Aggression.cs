@@ -1,3 +1,4 @@
+using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
 using EvolutionSim.Sim.Strategies;
 
@@ -124,7 +125,8 @@ internal static class Aggression
 
         if (killer != null)
         {
-            killer.Energy += BodySize.KillValue(world, killer == attacker ? defender : attacker);
+            // How much meat the kill is worth (aggression.killValue); how much of it the killer can use depends on its diet.
+            killer.Energy += Diet.MeatGain(world, killer, MeatValue(world, fight, killer == attacker ? defender : attacker));
             FoodContests.StartDigesting(world, killer);
             if (killer == attacker) stats.PredationKills++;
             else stats.DefenderKills++;
@@ -152,6 +154,20 @@ internal static class Aggression
             BHold: Behaviour.CombatTendency(defender.Genome),
             AAggression: attacker.Genome.Aggression,
             BAggression: defender.Genome.Aggression));
+    }
+
+    /// <summary>Energy in a killed organism, before the killer's diet efficiency (see KillValueMode).</summary>
+    internal static double MeatValue(World world, Fight fight, Organism prey)
+    {
+        var cfg = world.Config.Aggression;
+        if (cfg.KillValue == KillValueMode.Fixed)
+            return BodySize.KillValue(world, prey);
+
+        // Energy-conserving: at most what the prey actually held, i.e. its energy when the attack began (all of
+        // it was lost to damage and metabolism since) plus the reproduction cost really paid to build its body.
+        double startEnergy = prey == fight.Intruder ? fight.IntruderStartEnergy : fight.OwnerStartEnergy;
+        double bodyValue = BodySize.ReproductionCost(world, prey);
+        return cfg.KillEnergyMultiplier * (Math.Max(startEnergy, 0) + bodyValue);
     }
 
     /// <summary>Run directly away from the attacker in a straight line for a few ticks, ignoring food.</summary>

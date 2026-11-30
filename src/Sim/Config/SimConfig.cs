@@ -23,6 +23,7 @@ public sealed class SimConfig
     public ContestConfig Contest { get; set; } = new();
     public AggressionConfig Aggression { get; set; } = new();
     public SizeConfig Size { get; set; } = new();
+    public DietConfig Diet { get; set; } = new();
     public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
@@ -94,6 +95,9 @@ public sealed class SimConfig
         Genes.HoldWeights.Validate("genes.holdWeights", errors);
         Genes.CombatWeights.Validate("genes.combatWeights", errors);
         Genes.Size.Validate("genes.size", errors);
+        Genes.Diet.Validate("genes.diet", errors);
+        Check(Genes.Diet.Min >= 0 && Genes.Diet.Max <= 1, "genes.diet range must lie in [0, 1]");
+        Check(Diet.Shape > 0, "diet.shape must be > 0");
         if (Size.Enabled)
         {
             Check(Genes.Size.Min > 0, "genes.size.min must be > 0");
@@ -105,6 +109,8 @@ public sealed class SimConfig
         Check(Aggression.DamagePerTick >= 0, "aggression.damagePerTick must be >= 0");
         Check(Aggression.EnergyStrength >= 0, "aggression.energyStrength must be >= 0");
         Check(Aggression.KillEnergyMultiplier >= 0, "aggression.killEnergyMultiplier must be >= 0");
+        Check(Aggression.KillValue != KillValueMode.Prey || Aggression.KillEnergyMultiplier <= 1,
+            "aggression.killEnergyMultiplier is an efficiency in Prey mode and must be <= 1 (more would create energy)");
         Check(Aggression.AttackCooldown >= 0, "aggression.attackCooldown must be >= 0");
         Check(Aggression.FleeTicks >= 0, "aggression.fleeTicks must be >= 0");
         Check(Contest.Physical.DamagePerTick >= 0, "contest.physical.damagePerTick must be >= 0");
@@ -180,6 +186,8 @@ public sealed class GeneRange
     public double Max { get; set; }
     public double Initial { get; set; }
     public bool Mutate { get; set; } = true;
+    /// <summary>Mutation std dev for this gene as a fraction of its range; null = use mutation.sigmaFraction.</summary>
+    public double? SigmaFraction { get; set; }
 
     public double Clamp(double value) => Math.Clamp(value, Min, Max);
 
@@ -187,6 +195,7 @@ public sealed class GeneRange
     {
         if (Max < Min) errors.Add($"{name}: max must be >= min");
         if (Initial < Min || Initial > Max) errors.Add($"{name}: initial must lie in [min, max]");
+        if (SigmaFraction is < 0) errors.Add($"{name}: sigmaFraction must be >= 0");
     }
 }
 
@@ -214,6 +223,8 @@ public sealed class GenesConfig
     /// Min 0.7 keeps the smallest body able to envelop food (radius 3.5 > food radius 3).
     /// </summary>
     public GeneRange Size { get; set; } = new() { Min = 0.7, Max = 2, Initial = 1 };
+    /// <summary>Diet d: 0 = pure herbivore, 1 = pure carnivore (see DietConfig). Only drawn and mutated when diet is enabled.</summary>
+    public GeneRange Diet { get; set; } = new() { Min = 0, Max = 1, Initial = 0 };
 }
 
 public sealed class EnergyConfig
@@ -312,6 +323,8 @@ public sealed class AggressionConfig
     public double EnergyStrength { get; set; } = 1;
     /// <summary>Energy gained for eating a kill, as a multiple of one food item's value.</summary>
     public double KillEnergyMultiplier { get; set; } = 2;
+    /// <summary>How a kill is valued; see KillValueMode. Fixed (the default) keeps runs bit-identical to before.</summary>
+    public KillValueMode KillValue { get; set; } = KillValueMode.Fixed;
     /// <summary>Ticks after an attack ends before the attacker can start another one (it can still chase).</summary>
     public int AttackCooldown { get; set; } = 5;
     /// <summary>Ticks a defender that fled runs straight away from its attacker, ignoring food.</summary>
@@ -327,6 +340,20 @@ public sealed class AggressionConfig
 /// threshold and cost * z (a bigger child costs more to build). OFF by default: with it off every organism has
 /// z = 1, the gene is never drawn or mutated, and runs are bit-identical to before.
 /// </summary>
+/// <summary>What eating a kill is worth (before the killer's diet efficiency).</summary>
+public enum KillValueMode
+{
+    /// <summary>killEnergyMultiplier x food value x prey size (2 x 20 = 40 for a standard prey).</summary>
+    Fixed,
+    /// <summary>
+    /// Energy-conserving: killEnergyMultiplier (an efficiency, at most 1) x what the prey actually held, i.e. its
+    /// energy when the attack began plus the reproduction cost paid to build its body (cost x size). A standard prey
+    /// with 50 energy is worth 60 at efficiency 1. Energy at death is always ~0, so the start of the attack is
+    /// what it carried. Unlike Fixed, a kill can never return more energy than the prey cost the world.
+    /// </summary>
+    Prey,
+}
+
 public sealed class SizeConfig
 {
     public bool Enabled { get; set; } = false;
@@ -334,6 +361,18 @@ public sealed class SizeConfig
     public double StrengthExponent { get; set; } = 1;
     /// <summary>Baseline metabolism scales with z^this (0.75 = Kleiber's law).</summary>
     public double MetabolicExponent { get; set; } = 0.75;
+}
+
+/// <summary>
+/// Evolvable diet (gene d in [0, 1], 0 = herbivore, 1 = carnivore): energy from a food item is scaled by
+/// (1 - d)^shape and energy from a kill by d^shape. shape 1 = linear trade-off (a generalist gets half of
+/// each); shape > 1 favours specialists, shape < 1 generalists. OFF by default: with it off nobody pays a
+/// trade-off, the gene is never drawn or mutated, and runs are bit-identical to before.
+/// </summary>
+public sealed class DietConfig
+{
+    public bool Enabled { get; set; } = false;
+    public double Shape { get; set; } = 1;
 }
 
 public enum SpatialIndexKind

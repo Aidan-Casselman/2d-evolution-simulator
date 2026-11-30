@@ -58,7 +58,7 @@ internal static class FoodContests
 
             if (rival == null)
             {
-                eater.Energy += config.Food.Value;
+                eater.Energy += Diet.PlantGain(world, eater, config.Food.Value);
                 StartDigesting(world, eater);
                 continue;
             }
@@ -115,6 +115,9 @@ internal static class FoodContests
         stats.FoodContests++;
         patch.FoodContests++;
 
+        // With diet on, food gains are scaled by each organism's plant efficiency (losses are not).
+        if (aPayoff > 0) aPayoff = Diet.PlantGain(world, a, aPayoff);
+        if (bPayoff > 0) bPayoff = Diet.PlantGain(world, b, bPayoff);
         a.Energy += aPayoff;
         b.Energy += bPayoff;
         if (aPayoff < 0) a.MarkDamaged(-aPayoff, world.Tick); // lost a Hawk-Hawk fight
