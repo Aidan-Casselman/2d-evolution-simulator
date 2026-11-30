@@ -21,6 +21,8 @@ public sealed class WorldStats
     public long FoodEaten { get; internal set; }
     /// <summary>Patches that ran out of food (patch depletion only).</summary>
     public long PatchesExhausted { get; internal set; }
+    /// <summary>Invaders added by the invasion test (0 unless invasion.enabled).</summary>
+    public long InvadersIntroduced { get; internal set; }
 
     // Physical contests (FoodContests counts every contest started, in either mode).
     public long OwnerWins { get; internal set; }

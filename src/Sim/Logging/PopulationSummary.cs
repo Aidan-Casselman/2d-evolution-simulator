@@ -54,7 +54,9 @@ public sealed record PopulationSummary(
     /// <summary>Body size z (1 for everyone unless size is enabled).</summary>
     GeneStats Size,
     /// <summary>Diet d (0 for everyone unless diet is enabled).</summary>
-    GeneStats Diet)
+    GeneStats Diet,
+    /// <summary>Living members of the invader lineage (invasion test; 0 otherwise).</summary>
+    int Invaders)
 {
     public static PopulationSummary Compute(World world)
     {
@@ -91,7 +93,8 @@ public sealed record PopulationSummary(
             GeneStats.Compute(organisms, g => g.Combat.Owner),
             hunters,
             GeneStats.Compute(organisms, g => g.Size),
-            GeneStats.Compute(organisms, g => g.Diet));
+            GeneStats.Compute(organisms, g => g.Diet),
+            organisms.Count(o => o.Lineage != 0));
     }
 }
 

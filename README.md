@@ -58,7 +58,7 @@ The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) wa
 
 ## Headline experiments
 
-[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the four experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, 1320 runs, a few minutes on a desktop, about 2 GB of compressed logs under `results/final/`):
+[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the four experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, 1500 runs, a few minutes on a desktop, about 2 GB of compressed logs under `results/final/`):
 
 ```
 python experiments/scripts/run_experiments.py
@@ -74,8 +74,9 @@ python experiments/scripts/run_experiments.py
 | E4 environment | H3 | `full.json` | food spawn rate 1.5 / 3 / 4.5 × uniform / 8 / 32 patches |
 | E5 diet | H4 | `full.json` + `diet.enabled` | herbivore founders, generalist founders, convex trade-off, diet without size |
 | E5b diet | H4 | as E5 with `aggression.killValue=Prey` (energy-conserving) | meat efficiency 0.5 / 0.8 / 1 × herbivore or generalist founders |
+| E6 invasion | ESS | `full.json` + `invasion.enabled` (an addition; no other result changes) | 5% invaders at tick 10,000: neutral, Hawk, Dove, Bourgeois (physical world); neutral, carnivore (diet world) |
 
-Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain).
+Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain).
 
 ## Analysis: which game are they playing?
 
@@ -126,6 +127,7 @@ Notable knobs beyond the decisions doc:
 - `size.enabled`: evolvable body size (gene `genes.size`, 0.7–2, 1 = the standard organism; off by default, and runs with it off are bit-identical to before). Radius scales with size, so bigger bodies envelop food and reach prey from further; damage dealt is multiplied by (own size / opponent size)^`size.strengthExponent` (1); a kill is worth the prey's size times as much. Costs: baseline metabolism × size^`size.metabolicExponent` (0.75, Kleiber), movement cost × size, and reproduction threshold and cost × size. All of it lives in `src/Sim/Rules/BodySize.cs`.
 - `diet.enabled`: evolvable diet (gene `genes.diet`, 0 = herbivore, 1 = carnivore; off by default, bit-identical when off). Energy from a food item is multiplied by (1 − diet)^`diet.shape` and energy from a kill by diet^`diet.shape` (shape 1 = linear trade-off; > 1 favours specialists). Lives in `src/Sim/Rules/Diet.cs`.
 - `aggression.killValue`: `Fixed` (default: a kill is worth `killEnergyMultiplier` × food value × prey size) or `Prey` (energy-conserving: `killEnergyMultiplier`, an efficiency ≤ 1, × what the prey actually held, i.e. its energy when the attack began plus the reproduction cost of its body), so a well-fed or large prey is worth more but a kill never creates energy (a test checks this on every kill).
+- `invasion.enabled`: invasion test (off by default, bit-identical when off). At `invasion.tick`, adds `invasion.fraction` × the population as invaders that copy random residents with only `invasion.genes` changed (gene names as in `births.csv`, e.g. `--set invasion.genes.h_owner=4`). Invaders and their descendants carry `lineage` 1 in `births.csv` and `organisms.csv`; `timeseries.csv` counts them in `invaders`. With no genes set, the invaders are a neutral control.
 - `genes.<gene>.sigmaFraction`: optional per-gene mutation rate (fraction of the gene's range), overriding `mutation.sigmaFraction`.
 - `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
 - `genes.<gene>.mutate`: turn mutation off per gene.

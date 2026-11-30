@@ -24,6 +24,7 @@ public sealed class SimConfig
     public AggressionConfig Aggression { get; set; } = new();
     public SizeConfig Size { get; set; } = new();
     public DietConfig Diet { get; set; } = new();
+    public InvasionConfig Invasion { get; set; } = new();
     public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
@@ -98,6 +99,7 @@ public sealed class SimConfig
         Genes.Diet.Validate("genes.diet", errors);
         Check(Genes.Diet.Min >= 0 && Genes.Diet.Max <= 1, "genes.diet range must lie in [0, 1]");
         Check(Diet.Shape > 0, "diet.shape must be > 0");
+        EvolutionSim.Sim.Rules.Invasion.Validate(Invasion, Genes, errors);
         if (Size.Enabled)
         {
             Check(Genes.Size.Min > 0, "genes.size.min must be > 0");
@@ -352,6 +354,20 @@ public enum KillValueMode
     /// what it carried. Unlike Fixed, a kill can never return more energy than the prey cost the world.
     /// </summary>
     Prey,
+}
+
+/// <summary>
+/// Invasion test: at <see cref="Tick"/>, add Fraction x the current population as invaders. Each copies a random
+/// resident's genome with only <see cref="Genes"/> changed (names as in births.csv: sensing, speed, hawkishness,
+/// aggression, size, diet, h_bias ... c_duration), and it and its descendants carry lineage 1. No overrides =
+/// a neutral control. OFF by default: no extra random draws, runs bit-identical to before.
+/// </summary>
+public sealed class InvasionConfig
+{
+    public bool Enabled { get; set; } = false;
+    public int Tick { get; set; } = 10000;
+    public double Fraction { get; set; } = 0.05;
+    public Dictionary<string, double> Genes { get; set; } = new();
 }
 
 public sealed class SizeConfig

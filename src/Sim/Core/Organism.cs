@@ -46,6 +46,8 @@ public sealed class Organism
     public double Energy { get; internal set; }
     public int Age { get; internal set; }
     public int ChildCount { get; internal set; }
+    /// <summary>0 for residents; 1 for invasion-test invaders and all their descendants (inherited).</summary>
+    public int Lineage { get; internal set; }
 
     public bool Alive { get; internal set; } = true;
     public DeathCause? DeathCause { get; internal set; }

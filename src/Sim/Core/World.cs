@@ -107,6 +107,7 @@ public sealed class World
 
         _organisms.RemoveAll(o => !o.Alive);
         _food.RemoveAll(f => f.Consumed);
+        Invasion.ApplyIfDue(this); // no-op unless invasion.enabled and this is the invasion tick
         // So queries between ticks (viewer selection, tests) see newborns.
         Index.Rebuild();
     }
@@ -199,6 +200,7 @@ public sealed class World
             Space.Wrap(position),
             heading,
             energy);
+        if (parent != null) organism.Lineage = parent.Lineage;
         _organisms.Add(organism);
         _births.Add(organism);
         Index.Add(organism);

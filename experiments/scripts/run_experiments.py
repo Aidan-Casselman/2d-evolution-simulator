@@ -22,6 +22,10 @@ Experiments (each condition x every seed; see docs/decisions.md for the hypothes
                        generalists; a convex trade-off that favours specialists; and diet without body size.
   E5b diet        H4   As E5 with an energy-conserving kill value (aggression.killValue=Prey: what the prey held),
                        meat efficiency 0.5 / 0.8 / 1 x herbivore or generalist founders.
+  E6 invasion     ESS  Invasion tests (an addition; no other result changes): at tick 10,000, 5% invaders that
+                       differ from residents only in the tested genes. Physical world (no predation, no size): pure
+                       Hawk, Dove and Bourgeois hold rules; diet world (diet on, energy-conserving kills): carnivores
+                       (diet 1, aggression 0.8, size 1.8). Each world has a neutral control for the drift baseline.
 
 For each experiment it writes, under <out>/<experiment>/:
   the usual run_batch.py output (one folder per condition and seed, batch_summary.csv, batch.json),
@@ -136,6 +140,22 @@ EXPERIMENTS: dict[str, dict] = {
         "sweeps": ["aggression.killEnergyMultiplier=0.5,0.8,1", "genes.diet.initial=0,0.5"],
         "variants": [],
     },
+    "E6": {
+        # Invasion tests (additive: nothing else changes). At tick 10,000, 5% invaders copy random residents with
+        # only the tested genes changed; neutral controls (no changes) give the drift baseline for each world.
+        "name": "E6_invasion",
+        "config": "full.json",
+        "sets": ["invasion.enabled=true", "invasion.tick=10000", "invasion.fraction=0.05"],
+        "sweeps": [],
+        "variants": [
+            "phys_neutral:aggression.enabled=false,size.enabled=false",
+            "phys_hawk:aggression.enabled=false,size.enabled=false,invasion.genes.h_bias=4,invasion.genes.h_own_energy=0,invasion.genes.h_opp_energy=0,invasion.genes.h_owner=0,invasion.genes.h_duration=0",
+            "phys_dove:aggression.enabled=false,size.enabled=false,invasion.genes.h_bias=-4,invasion.genes.h_own_energy=0,invasion.genes.h_opp_energy=0,invasion.genes.h_owner=0,invasion.genes.h_duration=0",
+            "phys_bourgeois:aggression.enabled=false,size.enabled=false,invasion.genes.h_bias=0,invasion.genes.h_own_energy=0,invasion.genes.h_opp_energy=0,invasion.genes.h_owner=4,invasion.genes.h_duration=0",
+            "diet_neutral:diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1",
+            "diet_carnivore:diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1,invasion.genes.diet=1,invasion.genes.aggression=0.8,invasion.genes.size=1.8",
+        ],
+    },
 }
 
 
@@ -190,7 +210,11 @@ def main() -> int:
         run([sys.executable, str(SCRIPTS / "summarize_batch.py"), str(out)], out / "summary.txt")
         run([sys.executable, str(REPO_ROOT / "analysis" / "egta.py"), str(out)], out / "egta.txt")
         run([sys.executable, str(REPO_ROOT / "analysis" / "niche.py"), str(out)], out / "niche.txt")
-        print(f"  wrote summary.txt, egta.txt and niche.txt in {out}")
+        written = "summary.txt, egta.txt and niche.txt"
+        if any("invasion.enabled=true" in x for x in exp["sets"]):
+            run([sys.executable, str(REPO_ROOT / "analysis" / "invasion.py"), str(out)], out / "invasion.txt")
+            written += " and invasion.txt"
+        print(f"  wrote {written} in {out}")
 
     print(f"\nAll done in {time.time() - start:.0f}s.")
     return 0

@@ -1098,3 +1098,88 @@ public class EnergyConservationTests
         Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }
+
+public class InvasionTests
+{
+    private static SimConfig InvasionConfig(int tick = 200)
+    {
+        var config = new SimConfig { Seed = 31 };
+        config.Contest.Mode = ContestMode.Physical;
+        config.Invasion.Enabled = true;
+        config.Invasion.Tick = tick;
+        config.Invasion.Fraction = 0.05;
+        return config;
+    }
+
+    [Fact]
+    public void InvadersArriveOnceWithOnlyTheConfiguredGenesChanged()
+    {
+        var config = InvasionConfig();
+        config.Invasion.Genes["h_bias"] = 4;
+        config.Invasion.Genes["h_owner"] = 2;
+        var world = new World(config);
+
+        for (int i = 0; i < 199; i++) world.Step();
+        int before = world.Population;
+        world.Step(); // tick 200: invasion after the tick's own births and deaths
+        var residentGenomes = world.Organisms.Where(o => o.Lineage == 0).Select(o => o.Genome).ToList();
+
+        var invaders = world.BirthsThisTick.Where(o => o.Lineage == Invasion.InvaderLineage).ToList();
+        Assert.NotEmpty(invaders);
+        Assert.Equal(invaders.Count, world.Stats.InvadersIntroduced);
+        Assert.InRange(invaders.Count, (int)(0.04 * before), (int)(0.06 * before) + 1);
+        Assert.All(invaders, inv =>
+        {
+            Assert.Equal(4.0, inv.Genome.Hold.Bias);
+            Assert.Equal(2.0, inv.Genome.Hold.Owner);
+            Assert.Equal(0, inv.ParentId);
+            // Everything else is copied, unmutated, from a resident present at the invasion.
+            Assert.Contains(residentGenomes, r => r.Speed == inv.Genome.Speed && r.SensingRadius == inv.Genome.SensingRadius
+                && r.Hold.OwnEnergy == inv.Genome.Hold.OwnEnergy && r.Hold.Duration == inv.Genome.Hold.Duration);
+        });
+
+        for (int i = 0; i < 1000; i++) world.Step();
+        Assert.Equal(invaders.Count, world.Stats.InvadersIntroduced); // only once
+    }
+
+    [Fact]
+    public void DescendantsInheritTheInvaderLineage()
+    {
+        var world = new World(InvasionConfig(tick: 100));
+        var lineage = new Dictionary<int, int>(world.BirthsThisTick.ToDictionary(o => o.Id, o => o.Lineage));
+        int invaderChildren = 0;
+        for (int i = 0; i < 2000; i++)
+        {
+            world.Step();
+            foreach (var o in world.BirthsThisTick)
+            {
+                lineage[o.Id] = o.Lineage;
+                if (o.ParentId != 0)
+                {
+                    Assert.Equal(lineage[o.ParentId], o.Lineage);
+                    if (o.Lineage == Invasion.InvaderLineage) invaderChildren++;
+                }
+            }
+        }
+        Assert.True(invaderChildren > 0); // neutral invaders do reproduce
+    }
+
+    [Fact]
+    public void InvasionOffMeansNoInvaders()
+    {
+        var world = new World(new SimConfig { Seed = 31 });
+        for (int i = 0; i < 300; i++) world.Step();
+        Assert.Equal(0, world.Stats.InvadersIntroduced);
+        Assert.All(world.Organisms, o => Assert.Equal(0, o.Lineage));
+    }
+
+    [Theory]
+    [InlineData("hawkishnes", 1.0)] // typo
+    [InlineData("diet", 1.5)]       // out of range
+    public void BadInvasionGenesAreRejected(string gene, double value)
+    {
+        var config = InvasionConfig();
+        config.Invasion.Genes[gene] = value;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}
