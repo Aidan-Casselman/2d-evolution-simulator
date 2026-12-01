@@ -312,8 +312,8 @@ Avoid scope creep: no physics-engine detail, no graphics polish before results, 
 | Tue Nov 10 | Firm proposal (optional, graded as the max of the two). Adds Introduction and Related Work paragraphs |
 | ~Nov 6-10 (target) | MVP running and Hawk-Dove validation done |
 | ~Nov 16 (target) | Evolving traits and diet working, first experiments running |
-| Late Nov | In-class presentation: research question, plan and progress, interim results, plus a demo. Spoken naturally, not read from a script |
-| ~Dec 15 | Final paper (about 10 pages in Word, or AAMAS LaTeX format at 7 pages) plus code as a zip. Must describe changes made since the presentation and feedback incorporated |
+| Dec 8 | In-class presentation: research question, plan and progress, interim results, plus a demo. Spoken naturally, not read from a script |
+| Dec 15 | Final paper (about 10 pages in Word, or AAMAS LaTeX format at 7 pages) plus code as a zip. Must describe changes made since the presentation and feedback incorporated |
 
 Paper structure (recommended by the course): Introduction, Related Work, Background (MAS concepts in our own words), Model, Methodology (enough detail to replicate), Results, Discussion, Conclusion.
 
@@ -347,5 +347,3 @@ Paper structure (recommended by the course): Introduction, Related Work, Backgro
 - **E6 invasion tests (2026-11-29; an addition, no earlier result changes; `invasion.enabled` off by default and bit-identical when off):** at tick 10,000, 5% invaders copy random residents with only the tested genes changed; neutral controls give the drift baseline (30 seeds each; end share at tick 20,000, difference from the neutral control with 95% CI).
   - *Physical world (no predation, no size):* neutral 3.8% ± 2.6 at the end (persists in 33% of runs). Pure Dove invaders are excluded every time (0% end, 0/30 persist; -3.8 points vs neutral). Pure Hawk invaders do worse than neutral (0.5%, -3.3 ± 2.7 points): the resident population already escalates (P(hold) ~0.79), so a fully committed hawk pays more in fights than it gains. Bourgeois invaders hold their ground (5.3% ± 4.6, persist in 30%), indistinguishable from neutral (+1.5 ± 5.3): residents cannot push Bourgeois out, consistent with the EGTA finding that Bourgeois is close to an ESS, but it does not take over either.
   - *Diet world (diet on, energy-conserving kills):* carnivore invaders (diet 1, aggression 0.8, size 1.8) collapse within 1,000 ticks (0.1% at +1000, 0/30 persist; -5.0 points vs neutral). Confirms E5/E5b directly: carnivory cannot establish even when seeded.
-- Partner: the early proposal can be written the day of the deadline from sections 2, 6, and 10.
-- Open questions: renderer choice, who owns which experiments, exact headline experiments, branch workflow with the partner.
