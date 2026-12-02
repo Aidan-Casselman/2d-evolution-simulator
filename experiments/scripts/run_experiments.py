@@ -27,11 +27,19 @@ Experiments (each condition x every seed; see docs/decisions.md for the hypothes
                        Hawk, Dove and Bourgeois hold rules; diet world (diet on, energy-conserving kills): carnivores
                        (diet 1, aggression 0.8, size 1.8). Each world has a neutral control for the drift baseline.
 
+Sensitivity analysis (one parameter at a time, to half and double its default; analysis/sensitivity.py reports
+which headline conclusions survive each change):
+
+  S1 sensitivity  E3   Physical fights only. Is the food-fight game still a prisoner's dilemma?
+  S2 sensitivity  H4   Full model. Does predation still select larger bodies, with the hunters the larger ones?
+  S3 sensitivity  H4   Diet world, generalist founders. Does a carnivore niche still fail to evolve?
+
 For each experiment it writes, under <out>/<experiment>/:
   the usual run_batch.py output (one folder per condition and seed, batch_summary.csv, batch.json),
   summary.txt (summarize_batch.py: traits, deaths by cause, contest counts per condition, with CIs),
   egta.txt and egta.json (analysis/egta.py: payoff matrices, game classification, ESS, replicator dynamics),
-  niche.txt and niche.json (analysis/niche.py: diet specialisation, size/aggression/diet correlations).
+  niche.txt and niche.json (analysis/niche.py: diet specialisation, size/aggression/diet correlations),
+  sensitivity.txt, sensitivity.json and sensitivity_*.svg for S1-S3 (analysis/sensitivity.py).
 
 Re-running the same command skips finished runs, so an interrupted run can be resumed.
 Standard library only.
@@ -158,6 +166,79 @@ EXPERIMENTS: dict[str, dict] = {
     },
 }
 
+# ----------------------------------------------------------------------------------------------- sensitivity
+# One-at-a-time sensitivity analysis: each experiment holds one world fixed and changes a single parameter to
+# half and to double its default (exponents use a plausible range instead), one parameter per condition, so
+# analysis/sensitivity.py can say which headline conclusions survive which changes. 30 seeds each, like E1-E6.
+# Every value is a (key, default, [low, high]) triple; the default is only documentation (sensitivity.py reads
+# the real one from the baseline run's resolved config).
+
+SENS_COMMON = [
+    ("food.value", 20, [10, 40]),
+    ("contest.physical.damagePerTick", 2, [1, 4]),
+    ("energy.baselineDrain", 0.05, [0.025, 0.1]),
+    ("energy.moveCostCoeff", 0.01, [0.005, 0.02]),
+    ("energy.senseCostCoeff", 0.0005, [0.00025, 0.001]),
+    ("reproduction.threshold", 100, [50, 200]),
+    ("reproduction.cost", 10, [5, 20]),
+    ("mutation.sigmaFraction", 0.05, [0.025, 0.1]),
+    ("eating.digestTicks", 10, [5, 20]),
+]
+SENS_PREDATION = [("aggression.damagePerTick", 2, [1, 4])]
+# Fixed kill value only: in Prey mode the multiplier is an efficiency capped at 1 (E5b already sweeps it there).
+SENS_KILL_VALUE = [("aggression.killEnergyMultiplier", 2, [1, 4])]
+SENS_SIZE = [
+    ("size.metabolicExponent", 0.75, [0.5, 1.0]),  # sub-linear (surface-like) to isometric
+    ("size.strengthExponent", 1, [0.5, 2]),
+]
+SENS_DIET = [("diet.shape", 1, [0.5, 2])]
+
+
+def sensitivity_variants(params: list[tuple[str, float, list[float]]]) -> list[str]:
+    """'baseline:' plus one 'key=value:key=value' variant per perturbed value."""
+    variants = ["baseline:"]
+    for key, _default, values in params:
+        variants += [f"{key}={v}:{key}={v}" for v in values]
+    return variants
+
+
+EXPERIMENTS.update({
+    "S1": {
+        # Physical food fights only (E3 'physical'). Headline: the food-fight game is a prisoner's dilemma.
+        "name": "S1_sensitivity_physical",
+        "config": "full.json",
+        "sets": ["aggression.enabled=false", "size.enabled=false"],
+        "sweeps": [],
+        "variants": sensitivity_variants(SENS_COMMON),
+        "analyses": ["egta"],
+        "sensitivity_world": "physical",
+    },
+    "S2": {
+        # Full model (E3 'full'). Headline: predation selects larger bodies and the hunters are the larger ones.
+        "name": "S2_sensitivity_full",
+        "config": "full.json",
+        "sets": ["logging.contestLog=false"],
+        "contest_log": False,
+        "sweeps": [],
+        "variants": sensitivity_variants(SENS_COMMON + SENS_PREDATION + SENS_KILL_VALUE + SENS_SIZE),
+        "analyses": ["niche"],
+        "sensitivity_world": "full",
+    },
+    "S3": {
+        # Diet world as in E6 (energy-conserving kills at efficiency 1), founders generalists (d = 0.5), the start
+        # most favourable to carnivores. Headline: no carnivore niche evolves.
+        "name": "S3_sensitivity_diet",
+        "config": "full.json",
+        "sets": ["logging.contestLog=false", "diet.enabled=true", "aggression.killValue=Prey",
+                 "aggression.killEnergyMultiplier=1", "genes.diet.initial=0.5"],
+        "contest_log": False,
+        "sweeps": [],
+        "variants": sensitivity_variants(SENS_COMMON + SENS_PREDATION + SENS_SIZE + SENS_DIET),
+        "analyses": ["niche"],
+        "sensitivity_world": "diet",
+    },
+})
+
 
 def run(cmd: list[str], log: Path | None = None) -> int:
     print("  $ " + " ".join(cmd), flush=True)
@@ -189,7 +270,9 @@ def main() -> int:
         print(f"\n=== {key}: {exp['name']} -> {out}", flush=True)
 
         cmd = [sys.executable, str(SCRIPTS / "run_batch.py"), str(CONFIGS / exp["config"]),
-               "--seeds", args.seeds, "--out", str(out), "--contest-log"]
+               "--seeds", args.seeds, "--out", str(out)]
+        if exp.get("contest_log", True):
+            cmd.append("--contest-log")
         # Coarser time-series and patch rows (every 50 ticks, 400 per run) keep 720 runs to a few GB.
         for s in ["logging.interval=50", *exp["sets"]]:
             cmd += ["--set", s]
@@ -208,13 +291,18 @@ def main() -> int:
         built = True
 
         run([sys.executable, str(SCRIPTS / "summarize_batch.py"), str(out)], out / "summary.txt")
-        run([sys.executable, str(REPO_ROOT / "analysis" / "egta.py"), str(out)], out / "egta.txt")
-        run([sys.executable, str(REPO_ROOT / "analysis" / "niche.py"), str(out)], out / "niche.txt")
-        written = "summary.txt, egta.txt and niche.txt"
+        written = ["summary.txt"]
+        for analysis in exp.get("analyses", ["egta", "niche"]):
+            run([sys.executable, str(REPO_ROOT / "analysis" / f"{analysis}.py"), str(out)], out / f"{analysis}.txt")
+            written.append(f"{analysis}.txt")
         if any("invasion.enabled=true" in x for x in exp["sets"]):
             run([sys.executable, str(REPO_ROOT / "analysis" / "invasion.py"), str(out)], out / "invasion.txt")
-            written += " and invasion.txt"
-        print(f"  wrote {written} in {out}")
+            written.append("invasion.txt")
+        if "sensitivity_world" in exp:
+            run([sys.executable, str(REPO_ROOT / "analysis" / "sensitivity.py"), str(out),
+                 "--world", exp["sensitivity_world"]], out / "sensitivity.txt")
+            written.append("sensitivity.txt")
+        print(f"  wrote {', '.join(written)} in {out}")
 
     print(f"\nAll done in {time.time() - start:.0f}s.")
     return 0

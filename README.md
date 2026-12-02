@@ -58,7 +58,7 @@ The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) wa
 
 ## Headline experiments
 
-[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the four experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, 1500 runs, a few minutes on a desktop, about 2 GB of compressed logs under `results/final/`):
+[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, about 2 GB of compressed logs under `results/final/` for E1-E6, plus the sensitivity analysis S1-S3 below):
 
 ```
 python experiments/scripts/run_experiments.py
@@ -75,8 +75,29 @@ python experiments/scripts/run_experiments.py
 | E5 diet | H4 | `full.json` + `diet.enabled` | herbivore founders, generalist founders, convex trade-off, diet without size |
 | E5b diet | H4 | as E5 with `aggression.killValue=Prey` (energy-conserving) | meat efficiency 0.5 / 0.8 / 1 × herbivore or generalist founders |
 | E6 invasion | ESS | `full.json` + `invasion.enabled` (an addition; no other result changes) | 5% invaders at tick 10,000: neutral, Hawk, Dove, Bourgeois (physical world); neutral, carnivore (diet world) |
+| S1 sensitivity | E3 game | `full.json`, no predation, no size | baseline + one parameter at a time at half and double its default (9 parameters) |
+| S2 sensitivity | H4 | `full.json` | as S1, plus predation damage, kill value and the two size exponents (13 parameters) |
+| S3 sensitivity | H4 | `full.json` + diet, energy-conserving kills, generalist founders | as S1, plus predation damage, size exponents and diet shape (13 parameters) |
 
 Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain).
+
+## Sensitivity analysis
+
+Every number in the model (food value, metabolic costs, damage, reproduction threshold, mutation rate, ...) was chosen by us, so S1-S3 check that the headline conclusions do not depend on those choices. Each holds one world fixed and changes a single parameter at a time to half and double its default (the size exponents use plausible ranges instead: metabolic 0.5 / 1, strength 0.5 / 2), 30 seeds per value:
+
+```
+python experiments/scripts/run_experiments.py S1 S2 S3      # 73 conditions x 30 seeds, about 25 minutes
+```
+
+[analysis/sensitivity.py](analysis/sensitivity.py) then reports, per world, every outcome metric for every perturbation (marked `*` where the 95% CI of the difference from baseline excludes 0), whether each headline conclusion still holds (`holds` / `fails` when the 95% CI is clearly on one side of the criterion, `holds?` / `fails?` when only the mean is), where each conclusion breaks, and which parameters move each metric most. It writes `sensitivity.txt`, `sensitivity.json` and tornado charts (`sensitivity_<metric>.svg`). The conclusions tested:
+
+| World | Conclusion | Criterion |
+|---|---|---|
+| S1 physical fights only | Food fights are a prisoner's dilemma | EGTA's Hawk/Dove sub-game classification |
+| S2 full model | With predation, bodies grow | mean late size > 1 (the founders' size; without predation it shrinks) |
+| S2 full model | Hunters are the larger organisms | size~aggression correlation within populations > 0 |
+| S3 diet world | No carnivore niche | carnivores (diet > 0.8) < 5% |
+| S3 diet world | Populations stay herbivorous | mean diet < 0.2 |
 
 ## Analysis: which game are they playing?
 
