@@ -103,17 +103,26 @@ public partial class SimViewer : Node2D
         layer.AddChild(_graph);
 
         _setup = new SetupPanel();
-        _setup.Configure(_config.Organism.InitialPopulation, _config.Food.PatchCount, _config.Organism.MaxPopulation);
+        _setup.Configure(ListConfigs(), _configName,
+            _config.Organism.InitialPopulation, _config.Food.PatchCount, _config.Organism.MaxPopulation);
         _setup.Applied += ApplySetup;
+        _setup.ConfigSelected += SwitchConfig;
         layer.AddChild(_setup);
 
         ResetWorld(_seed);
         FitCamera();
     }
 
+    /// <summary>Folder holding the startup config; the setup panel's dropdown lists every .json in it.</summary>
+    private string ConfigDir => Path.GetDirectoryName(ProjectSettings.GlobalizePath(ConfigPath)) ?? "";
+    /// <summary>File name of the config being simulated (as shown in the dropdown).</summary>
+    private string _configName = "";
+
+    /// <summary>The startup config; falls back to the built-in defaults so the viewer always opens.</summary>
     private SimConfig LoadConfig()
     {
         string path = ProjectSettings.GlobalizePath(ConfigPath);
+        _configName = Path.GetFileName(path);
         if (!File.Exists(path))
         {
             _configStatus = $"config not found, using defaults ({ConfigPath})";
@@ -121,19 +130,61 @@ public partial class SimViewer : Node2D
             return new SimConfig();
         }
 
+        if (TryLoadConfig(path, out var config))
+        {
+            _configStatus = _configName;
+            return config;
+        }
+        _configStatus = "CONFIG ERROR, using defaults (see Output)";
+        return new SimConfig();
+    }
+
+    private static bool TryLoadConfig(string path, out SimConfig config)
+    {
         try
         {
-            var config = SimConfig.LoadFromFile(path);
+            config = SimConfig.LoadFromFile(path);
             config.Validate();
-            _configStatus = Path.GetFileName(path);
-            return config;
+            return true;
         }
         catch (Exception e)
         {
-            _configStatus = "CONFIG ERROR, using defaults (see Output)";
             GD.PushError($"SimViewer: failed to load {path}: {e.Message}");
-            return new SimConfig();
+            config = new SimConfig();
+            return false;
         }
+    }
+
+    /// <summary>Every config next to the startup one, sorted, always including the one currently loaded.</summary>
+    private List<string> ListConfigs()
+    {
+        var names = Directory.Exists(ConfigDir)
+            ? Directory.GetFiles(ConfigDir, "*.json").Select(Path.GetFileName).OfType<string>().ToList()
+            : new List<string>();
+        if (!names.Contains(_configName)) names.Add(_configName);
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        return names;
+    }
+
+    /// <summary>
+    /// Dropdown pick: load that config and restart from its own seed and starting values. A config that fails to
+    /// load or validate leaves the current simulation running and the dropdown on the current config.
+    /// </summary>
+    private void SwitchConfig(string name)
+    {
+        if (!TryLoadConfig(Path.Combine(ConfigDir, name), out var config))
+        {
+            _configStatus = $"{_configName} (could not load {name}, see Output)";
+            _setup.SelectConfig(_configName);
+            return;
+        }
+
+        _config = config;
+        _configName = name;
+        _configStatus = name;
+        _setup.SetDefaults(config.Organism.InitialPopulation, config.Food.PatchCount, config.Organism.MaxPopulation);
+        ResetWorld(config.Seed);
+        FitCamera(); // the world size can differ between configs
     }
 
     private void ResetWorld(int seed)
