@@ -53,6 +53,9 @@ public partial class SimViewer : Node2D
     /// <summary>Only genomes at least this aggressive get the hunter outline; below it nearly everyone would.</summary>
     private const double HunterOutlineThreshold = 0.2;
     private bool _showHelp = true;
+    /// <summary>Colour bodies by species tag (hue) instead of fight tendency. On by default when species is on; C toggles.</summary>
+    private bool _colorBySpecies;
+    private bool ColoringBySpecies => _colorBySpecies && _config.Species.Enabled;
     private bool _showGraph = true;
     private bool _hideOverlay;
     private int _selectedId = -1;
@@ -85,6 +88,7 @@ public partial class SimViewer : Node2D
     {
         _config = LoadConfig();
         _seed = _config.Seed;
+        _colorBySpecies = _config.Species.Enabled;
 
         _camera = new Camera2D();
         AddChild(_camera);
@@ -182,6 +186,7 @@ public partial class SimViewer : Node2D
         _config = config;
         _configName = name;
         _configStatus = name;
+        _colorBySpecies = config.Species.Enabled;
         _setup.SetDefaults(config.Organism.InitialPopulation, config.Food.PatchCount, config.Organism.MaxPopulation);
         ResetWorld(config.Seed);
         FitCamera(); // the world size can differ between configs
@@ -347,7 +352,10 @@ public partial class SimViewer : Node2D
         foreach (var organism in _world.Organisms)
         {
             var pos = ToV(organism.Position);
-            var color = DoveColor.Lerp(HawkColor, (float)Behaviour.FightTendency(_config, organism.Genome));
+            // Species colouring: the tag is a hue, so the colour wheel matches the tag circle (0 and 1 look the same).
+            var color = ColoringBySpecies
+                ? Color.FromHsv((float)organism.Genome.Tag, 0.65f, 1f)
+                : DoveColor.Lerp(HawkColor, (float)Behaviour.FightTendency(_config, organism.Genome));
             float radius = (float)BodySize.Radius(_world, organism); // grows with the size gene when size is on
             if (_showSensing)
                 DrawArc(pos, (float)organism.Genome.SensingRadius, 0, Mathf.Tau, 48, new Color(color, 0.18f));
@@ -530,6 +538,10 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "attacks {0}   prey eaten {1}   attacker eaten {2}   escaped {3}   abandoned {4}",
                 s.Attacks, s.PredationKills, s.DefenderKills, s.Escapes, s.AttacksAbandoned));
         }
+        if (_config.Species.Enabled)
+            sb.AppendLine(string.Format(ic, "species ON   {0} species   tolerance {1:F3} ± {2:F3}   hunger {3:F2} ± {4:F2}   attacks on own species {5} (kills {6})",
+                p.SpeciesCount, p.Tolerance.Mean, p.Tolerance.StdDev, p.Hunger.Mean, p.Hunger.StdDev,
+                s.AttacksWithinSpecies, s.WithinSpeciesKills));
         sb.AppendLine(string.Format(ic, "births {0}   eaten {1}   deaths: starved {2}   food fight {3}   predated {4}   hunter killed by prey {5}",
             s.Births, s.FoodEaten, s.StarvationDeaths, s.FoodFightDeaths, s.PredatedDeaths, s.KilledByPreyDeaths));
         if (_config.Food.Depletion.Enabled && _world.FoodPatches.Count > 0)
@@ -558,7 +570,9 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}{5}",
                 selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount,
                 (_config.Size.Enabled ? string.Format(ic, "  size {0:F2}", g.Size) : "")
-                + (_config.Diet.Enabled ? string.Format(ic, "  diet {0:F2}", g.Diet) : "")));
+                + (_config.Diet.Enabled ? string.Format(ic, "  diet {0:F2}", g.Diet) : "")
+                + (_config.Species.Enabled ? string.Format(ic, "  tag {0:F3}  tolerance {1:F3}  hunger {2:F2}{3}",
+                    g.Tag, g.Tolerance, g.Hunger, EvolutionSim.Sim.Rules.Species.IsStarving(_world, selected) ? " (STARVING: hunts own species)" : "") : "")));
             int patch = _world.PatchIndexOf(selected.Position);
             sb.AppendLine(string.Format(ic, "energy {0:F1}   patch {1}   target {2}",
                 selected.Energy,
@@ -601,8 +615,13 @@ public partial class SimViewer : Node2D
             sb.AppendLine();
             sb.AppendLine("Space pause   .  step   +/- speed   R reset   N next seed");
             sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph   K combat");
-            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help   O hide all overlays");
-            sb.AppendLine(Physical
+            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help   O hide all overlays"
+                + (_config.Species.Enabled ? "   C colour by species/fight" : ""));
+            if (ColoringBySpecies)
+                sb.AppendLine("Colour: species tag (similar colour = similar tag; hunters spare tags within their tolerance unless starving)");
+            sb.AppendLine(ColoringBySpecies
+                ? "Pulsing orange ring: food fight in progress.  Rings when it ends: orange someone died, yellow one left, cyan both left"
+                : Physical
                 ? "Colour: blue = tends to leave, red = tends to hold.  Pulsing orange ring: food fight in progress.\nRings when it ends: orange someone died, yellow one left, cyan both left"
                 : "Colour: blue = dove, red = hawk.  Rings: contests (orange HH, yellow HD, cyan DD)");
             if (!_showAttacks)
@@ -664,6 +683,7 @@ public partial class SimViewer : Node2D
                 ApplyOverlayVisibility();
                 break;
             case Key.H: _showHelp = !_showHelp; break;
+            case Key.C: _colorBySpecies = !_colorBySpecies; break;
             case Key.O:
                 _hideOverlay = !_hideOverlay;
                 ApplyOverlayVisibility();

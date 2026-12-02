@@ -1,5 +1,6 @@
 using EvolutionSim.Sim.Config;
 using EvolutionSim.Sim.Core;
+using EvolutionSim.Sim.Rules;
 
 namespace EvolutionSim.Sim.Strategies;
 
@@ -82,7 +83,8 @@ public static class Behaviour
         var prey = world.NearestOrganism(organism.Position, radius, other =>
             other != organism
             && other.Fight == null
-            && !(cfg.SpareDirectKin && organism.IsDirectKin(other)));
+            && !(cfg.SpareDirectKin && organism.IsDirectKin(other))
+            && !Species.Spares(world, organism, other)); // own species, unless starving (species toggle)
         if (prey == null) return null;
 
         double preyDistance = world.Space.Delta(organism.Position, prey.Position).Length;

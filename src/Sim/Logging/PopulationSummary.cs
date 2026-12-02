@@ -56,7 +56,12 @@ public sealed record PopulationSummary(
     /// <summary>Diet d (0 for everyone unless diet is enabled).</summary>
     GeneStats Diet,
     /// <summary>Living members of the invader lineage (invasion test; 0 otherwise).</summary>
-    int Invaders)
+    int Invaders,
+    /// <summary>Tag clusters with at least species.minSpeciesSize members (species toggle; 0 otherwise).</summary>
+    int SpeciesCount,
+    /// <summary>Tolerance and hunger genes (0 for everyone unless species is enabled).</summary>
+    GeneStats Tolerance,
+    GeneStats Hunger)
 {
     public static PopulationSummary Compute(World world)
     {
@@ -94,7 +99,10 @@ public sealed record PopulationSummary(
             hunters,
             GeneStats.Compute(organisms, g => g.Size),
             GeneStats.Compute(organisms, g => g.Diet),
-            organisms.Count(o => o.Lineage != 0));
+            organisms.Count(o => o.Lineage != 0),
+            Rules.Species.Count(world),
+            GeneStats.Compute(organisms, g => g.Tolerance),
+            GeneStats.Compute(organisms, g => g.Hunger));
     }
 }
 

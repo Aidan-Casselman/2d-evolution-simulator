@@ -31,7 +31,19 @@ internal static class Mutation
             // Also drawn only when enabled, after size, so runs without diet keep their RNG sequence.
             world.Config.Diet.Enabled
                 ? MutateGene(parent.Diet, genes.Diet, sigmaFraction, rng)
-                : parent.Diet);
+                : parent.Diet,
+            // Species genes last, only with species on (tag, then tolerance, then hunger).
+            world.Config.Species.Enabled ? MutateTag(parent.Tag, genes.Tag, sigmaFraction, rng) : parent.Tag,
+            world.Config.Species.Enabled ? MutateGene(parent.Tolerance, genes.Tolerance, sigmaFraction, rng) : parent.Tolerance,
+            world.Config.Species.Enabled ? MutateGene(parent.Hunger, genes.Hunger, sigmaFraction, rng) : parent.Hunger);
+    }
+
+    /// <summary>Like MutateGene, but the tag wraps round its circle instead of being clamped at 0 and 1.</summary>
+    private static double MutateTag(double tag, GeneRange range, double sigmaFraction, SimRandom rng)
+    {
+        double fraction = range.SigmaFraction ?? sigmaFraction;
+        if (!range.Mutate || fraction <= 0) return tag;
+        return Species.Wrap(tag + rng.NextGaussian() * fraction);
     }
 
     private static HoldWeights MutateHold(HoldWeights w, GeneRange range, double sigmaFraction, SimRandom rng) => new(

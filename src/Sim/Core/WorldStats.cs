@@ -46,6 +46,10 @@ public sealed class WorldStats
     public long Escapes { get; internal set; }
     /// <summary>Attacks the attacker gave up on.</summary>
     public long AttacksAbandoned { get; internal set; }
+    /// <summary>Attacks on an organism the attacker counts as its own species (species toggle; only when starving).</summary>
+    public long AttacksWithinSpecies { get; internal set; }
+    /// <summary>Predation kills of the attacker's own species (species toggle).</summary>
+    public long WithinSpeciesKills { get; internal set; }
 
     /// <summary>
     /// Same counters split by food patch (index matches World.FoodPatches; a patch keeps its index when it

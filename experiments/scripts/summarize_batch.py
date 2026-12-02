@@ -34,6 +34,9 @@ LATE_TRAITS = [
     ("mean_sensing", "sensing"),
     ("mean_size", "size"),
     ("mean_diet", "diet"),
+    ("species_count", "species"),
+    ("mean_tolerance", "tolerance"),
+    ("mean_hunger", "hunger"),
 ]
 
 DEATH_FIELDS = [
@@ -57,6 +60,8 @@ COUNT_FIELDS = [
     ("defenderKills", "attacker eaten"),
     ("escapes", "escaped"),
     ("attacksAbandoned", "abandoned"),
+    ("attacksWithinSpecies", "attacks on kin"),
+    ("withinSpeciesKills", "kin eaten"),
 ]
 
 
@@ -148,7 +153,7 @@ def main() -> int:
             m, ci = mean_ci([l.get(column, math.nan) for l in lates])
             row.update({f"late_{column}": m, f"late_{column}_ci": ci})
             if not math.isnan(m):
-                print(f"   late {label:<17}{fmt(m, ci, 1 if column in ('population', 'mean_sensing') else 3)}")
+                print(f"   late {label:<17}{fmt(m, ci, 1 if column in ('population', 'mean_sensing', 'species_count') else 3)}")
 
         totals = {field: [s.get(field, 0) or 0 for s in summaries] for field, _ in DEATH_FIELDS}
         all_deaths = [sum(totals[f][i] for f, _ in DEATH_FIELDS) for i in range(len(summaries))]

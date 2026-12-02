@@ -17,6 +17,7 @@ public static class Invasion
         "sensing", "speed", "hawkishness", "aggression", "size", "diet",
         "h_bias", "h_own_energy", "h_opp_energy", "h_owner", "h_duration",
         "c_bias", "c_own_energy", "c_opp_energy", "c_attacker", "c_duration",
+        "tag", "tolerance", "hunger",
     };
 
     /// <summary>Lineage id carried by invaders and their descendants (residents are 0).</summary>
@@ -55,6 +56,9 @@ public static class Invasion
             Aggression = Get("aggression", g.Aggression),
             Size = Get("size", g.Size),
             Diet = Get("diet", g.Diet),
+            Tag = Get("tag", g.Tag),
+            Tolerance = Get("tolerance", g.Tolerance),
+            Hunger = Get("hunger", g.Hunger),
             Hold = new HoldWeights(Get("h_bias", h.Bias), Get("h_own_energy", h.OwnEnergy), Get("h_opp_energy", h.OpponentEnergy),
                 Get("h_owner", h.Owner), Get("h_duration", h.Duration)),
             Combat = new HoldWeights(Get("c_bias", c.Bias), Get("c_own_energy", c.OwnEnergy), Get("c_opp_energy", c.OpponentEnergy),
@@ -82,6 +86,9 @@ public static class Invasion
                 "aggression" => genes.Aggression,
                 "size" => genes.Size,
                 "diet" => genes.Diet,
+                "tag" => genes.Tag,
+                "tolerance" => genes.Tolerance,
+                "hunger" => genes.Hunger,
                 _ when name.StartsWith("h_") => genes.HoldWeights,
                 _ => genes.CombatWeights,
             };

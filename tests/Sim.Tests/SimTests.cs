@@ -1176,10 +1176,208 @@ public class InvasionTests
     [Theory]
     [InlineData("hawkishnes", 1.0)] // typo
     [InlineData("diet", 1.5)]       // out of range
+    [InlineData("tolerance", 0.6)]  // out of range (tag distances never exceed 0.5)
     public void BadInvasionGenesAreRejected(string gene, double value)
     {
         var config = InvasionConfig();
         config.Invasion.Genes[gene] = value;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}
+
+public class SpeciesTests
+{
+    private static readonly HoldWeights AlwaysFight = new(50, 0, 0, 0, 0);
+
+    /// <summary>Empty world with predation and species on; symmetric damage of 5 for easy arithmetic.</summary>
+    private static SimConfig Config()
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Aggression.Enabled = true;
+        c.Aggression.EnergyStrength = 0;
+        c.Aggression.DamagePerTick = 5;
+        c.Species.Enabled = true;
+        return c;
+    }
+
+    private static Genome Hunter(double tag, double tolerance, double hunger) =>
+        new(60, 2, 0.5, 1.0, default, AlwaysFight, Tag: tag, Tolerance: tolerance, Hunger: hunger);
+
+    private static Genome Grazer(double tag) => new(60, 2, 0.5, 0.0, default, AlwaysFight, Tag: tag);
+
+    [Fact]
+    public void SpeciesOffMeansNoTagsAndNobodyIsSpared()
+    {
+        var config = new SimConfig { Seed = 6 };
+        config.Aggression.Enabled = true;
+        config.Genes.Tolerance.Initial = 0.5; // would make everyone one species, but species is off
+        config.Genes.Hunger.Initial = 0.3;
+        var world = new World(config);
+        Assert.All(world.Organisms, o => Assert.Equal((0.0, 0.0, 0.0), (o.Genome.Tag, o.Genome.Tolerance, o.Genome.Hunger)));
+        var a = world.Organisms[0];
+        var b = world.Organisms[1];
+        Assert.False(Species.Recognises(world, a, b));
+        Assert.False(Species.Spares(world, a, b));
+        Assert.Equal(0, Species.Count(world));
+    }
+
+    [Theory]
+    [InlineData(0.1, 0.2, 0.1)]
+    [InlineData(0.95, 0.05, 0.1)] // across the 0/1 seam
+    [InlineData(0.0, 0.5, 0.5)]   // furthest apart
+    [InlineData(0.3, 0.3, 0.0)]
+    [InlineData(0.0, 1.0, 0.0)]   // 0 and 1 are the same tag
+    public void TagDistanceWrapsRoundTheCircle(double a, double b, double distance)
+    {
+        Assert.Equal(distance, Species.TagDistance(a, b), 9);
+        Assert.Equal(distance, Species.TagDistance(b, a), 9);
+    }
+
+    [Fact]
+    public void HunterSparesItsOwnSpeciesUntilStarving()
+    {
+        var world = new World(Config());
+        // Threshold 100, hunger 0.5: starving below 50 energy.
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 80, Hunter(tag: 0.2, tolerance: 0.05, hunger: 0.5), null);
+        var kin = world.AddOrganism(new Vec2(505, 500), 0, 50, Grazer(tag: 0.23), null);
+
+        Assert.Null(Behaviour.ChoosePrey(world, hunter, null)); // fed: spares its own species
+
+        hunter.Energy = 40;
+        Assert.Same(kin, Behaviour.ChoosePrey(world, hunter, null)); // starving: hunts it
+
+        hunter.Energy = 80;
+        var stranger = world.AddOrganism(new Vec2(510, 500), 0, 50, Grazer(tag: 0.6), null);
+        Assert.Same(stranger, Behaviour.ChoosePrey(world, hunter, null)); // other species: hunted even when fed
+    }
+
+    [Fact]
+    public void RecognitionUsesTheHuntersOwnTolerance()
+    {
+        var world = new World(Config());
+        var narrow = world.AddOrganism(new Vec2(500, 500), 0, 80, Hunter(tag: 0.20, tolerance: 0.01, hunger: 0), null);
+        var broad = world.AddOrganism(new Vec2(505, 500), 0, 80, Hunter(tag: 0.25, tolerance: 0.10, hunger: 0), null);
+
+        Assert.Same(broad, Behaviour.ChoosePrey(world, narrow, null)); // 0.05 apart is a stranger to the narrow one
+        Assert.Null(Behaviour.ChoosePrey(world, broad, null));        // but kin to the broad one
+    }
+
+    [Fact]
+    public void StarvingHunterKillingItsOwnSpeciesIsCounted()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 40, Hunter(tag: 0.5, tolerance: 0.05, hunger: 0.5), null);
+        var kin = world.AddOrganism(new Vec2(505, 500), 0, 12, Grazer(tag: 0.5), null);
+
+        for (int i = 0; i < 10 && kin.Alive; i++) world.Step();
+
+        Assert.False(kin.Alive);
+        Assert.True(hunter.Alive);
+        Assert.Equal(1, world.Stats.AttacksWithinSpecies);
+        Assert.Equal(1, world.Stats.WithinSpeciesKills);
+    }
+
+    [Fact]
+    public void KillingAnotherSpeciesIsNotCountedAsWithinSpecies()
+    {
+        var world = new World(Config());
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 80, Hunter(tag: 0.5, tolerance: 0.05, hunger: 0), null);
+        var stranger = world.AddOrganism(new Vec2(505, 500), 0, 12, Grazer(tag: 0.0), null);
+
+        for (int i = 0; i < 10 && stranger.Alive; i++) world.Step();
+
+        Assert.False(stranger.Alive);
+        Assert.Equal(1, world.Stats.PredationKills);
+        Assert.Equal(0, world.Stats.AttacksWithinSpecies);
+        Assert.Equal(0, world.Stats.WithinSpeciesKills);
+    }
+
+    [Fact]
+    public void FoundersSplitIntoEvenlySpacedSpecies()
+    {
+        var config = new SimConfig { Seed = 8 };
+        config.Species.Enabled = true;
+        config.Species.FounderSpecies = 4;
+        var world = new World(config);
+
+        var tags = world.Organisms.Select(o => o.Genome.Tag).Distinct().OrderBy(t => t).ToList();
+        Assert.Equal(new[] { 0.0, 0.25, 0.5, 0.75 }, tags);
+        Assert.Equal(4, Species.Count(world));
+        Assert.All(world.Organisms, o => Assert.Equal(config.Genes.Tolerance.Initial, o.Genome.Tolerance));
+    }
+
+    [Fact]
+    public void RandomFounderTagsWhenFounderSpeciesIsZero()
+    {
+        var config = new SimConfig { Seed = 8 };
+        config.Species.Enabled = true;
+        config.Species.FounderSpecies = 0;
+        var world = new World(config);
+        Assert.True(world.Organisms.Select(o => o.Genome.Tag).Distinct().Count() > 150);
+    }
+
+    [Fact]
+    public void TagMutationWrapsInsteadOfClamping()
+    {
+        var config = new SimConfig { Seed = 9 };
+        config.Species.Enabled = true;
+        config.Species.FounderSpecies = 1; // everyone starts at tag 0, right on the seam
+        config.Genes.Tag.SigmaFraction = 0.05;
+        var world = new World(config);
+        for (int i = 0; i < 1500; i++) world.Step();
+
+        var tags = world.Organisms.Select(o => o.Genome.Tag).ToList();
+        Assert.All(tags, t => Assert.InRange(t, 0.0, 0.999999999));
+        // Descendants of tag 0 drift both ways: some just above 0, some just below 1. Clamping would pile them at 0.
+        Assert.Contains(tags, t => t > 0.5);
+        Assert.Contains(tags, t => t is > 0 and < 0.5);
+    }
+
+    [Theory]
+    [InlineData(new[] { 0.98, 0.99, 0.01, 0.02 }, 0.03, 1, 1)] // one species straddling the seam
+    [InlineData(new[] { 0.10, 0.11, 0.50, 0.51 }, 0.03, 1, 2)]
+    [InlineData(new[] { 0.10, 0.11, 0.12, 0.50 }, 0.03, 2, 1)] // the lone 0.50 is too small to count
+    [InlineData(new[] { 0.0, 0.25, 0.5, 0.75 }, 0.03, 1, 4)]
+    [InlineData(new double[0], 0.03, 1, 0)]
+    public void SpeciesAreCountedAsTagClusters(double[] tags, double gap, int minSize, int expected)
+    {
+        Assert.Equal(expected, Species.Count(tags, gap, minSize));
+    }
+
+    [Fact]
+    public void SpeciesRunsAreDeterministic()
+    {
+        static (int, long, long, double) Run()
+        {
+            var config = new SimConfig { Seed = 12 };
+            config.Contest.Mode = ContestMode.Physical;
+            config.Aggression.Enabled = true;
+            config.Species.Enabled = true;
+            config.Genes.Hunger.Initial = 0.4;
+            config.Genes.Aggression.Initial = 0.4;
+            var world = new World(config);
+            for (int i = 0; i < 1500; i++) world.Step();
+            return (world.Population, world.Stats.Attacks, world.Stats.AttacksWithinSpecies, world.Organisms.Sum(o => o.Genome.Tag));
+        }
+
+        var first = Run();
+        Assert.Equal(first, Run());
+        Assert.True(first.Item2 > 0); // predation actually happened
+    }
+
+    [Theory]
+    [InlineData(0, 0.6)]  // tolerance above 0.5
+    [InlineData(1, 1.5)]  // hunger above 1
+    [InlineData(2, 2.0)]  // tag range not [0, 1]
+    public void BadSpeciesGeneRangesAreRejected(int gene, double max)
+    {
+        var config = new SimConfig();
+        config.Species.Enabled = true;
+        var range = gene switch { 0 => config.Genes.Tolerance, 1 => config.Genes.Hunger, _ => config.Genes.Tag };
+        range.Max = max;
         Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }

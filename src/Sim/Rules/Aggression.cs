@@ -46,6 +46,8 @@ internal static class Aggression
             prey.Fight = fight;
             world.FightList.Add(fight);
             world.Stats.Attacks++;
+            // Only possible when the attacker was starving (see Species.Spares).
+            if (Species.Recognises(world, attacker, prey)) world.Stats.AttacksWithinSpecies++;
         }
     }
 
@@ -128,7 +130,11 @@ internal static class Aggression
             // How much meat the kill is worth (aggression.killValue); how much of it the killer can use depends on its diet.
             killer.Energy += Diet.MeatGain(world, killer, MeatValue(world, fight, killer == attacker ? defender : attacker));
             FoodContests.StartDigesting(world, killer);
-            if (killer == attacker) stats.PredationKills++;
+            if (killer == attacker)
+            {
+                stats.PredationKills++;
+                if (Species.Recognises(world, attacker, defender)) stats.WithinSpeciesKills++;
+            }
             else stats.DefenderKills++;
         }
         else if (attacker.Alive && defender.Alive)

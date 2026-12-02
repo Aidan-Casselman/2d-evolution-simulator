@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the project's headline experiments (E1-E4) and analyse them. One command reproduces every result.
+"""Run the project's headline experiments (E1-E7) and analyse them. One command reproduces every result.
 
     python experiments/scripts/run_experiments.py                 # all experiments, 30 seeds each
     python experiments/scripts/run_experiments.py E2 E3 --seeds 1-5 --out results/quick
@@ -26,6 +26,10 @@ Experiments (each condition x every seed; see docs/decisions.md for the hypothes
                        differ from residents only in the tested genes. Physical world (no predation, no size): pure
                        Hawk, Dove and Bourgeois hold rules; diet world (diet on, energy-conserving kills): carnivores
                        (diet 1, aggression 0.8, size 1.8). Each world has a neutral control for the drift baseline.
+  E7 species      H4   Tag-based species recognition (species.json: 4 founder species, hunters spare their own
+                       species unless starving). Species off vs on; strict recognition (no starvation override);
+                       one founder species (can species split?); and the diet world with and without species.
+                       Do species coexist, and do they become distinct roles (a predator species)?
 
 Sensitivity analysis (one parameter at a time, to half and double its default; analysis/sensitivity.py reports
 which headline conclusions survive each change):
@@ -39,8 +43,10 @@ For each experiment it writes, under <out>/<experiment>/:
   summary.txt (summarize_batch.py: traits, deaths by cause, contest counts per condition, with CIs),
   egta.txt and egta.json (analysis/egta.py: payoff matrices, game classification, ESS, replicator dynamics),
   niche.txt and niche.json (analysis/niche.py: diet specialisation, size/aggression/diet correlations),
+  species.txt and species.json for E7 (analysis/species.py: coexistence, recognition, species differentiation),
   sensitivity.txt, sensitivity.json and sensitivity_*.svg for S1-S3 (analysis/sensitivity.py).
 
+If Windows Smart App Control blocks a freshly built Release Runner, add --configuration Debug (slower, same results).
 Re-running the same command skips finished runs, so an interrupted run can be resumed.
 Standard library only.
 """
@@ -164,6 +170,24 @@ EXPERIMENTS: dict[str, dict] = {
             "diet_carnivore:diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1,invasion.genes.diet=1,invasion.genes.aggression=0.8,invasion.genes.size=1.8",
         ],
     },
+    "E7": {
+        # Tag-based species (Riolo, Cohen & Axelrod 2001): a hunter spares prey whose tag is within its own tolerance
+        # unless its energy is below hunger x its reproduction threshold. species.json is full.json with species on.
+        "name": "E7_species",
+        "config": "species.json",
+        "sets": ["logging.contestLog=false"],
+        "contest_log": False,
+        "sweeps": [],
+        "variants": [
+            "control:species.enabled=false",
+            "species:",
+            "strict:genes.hunger.mutate=false",
+            "one_species:species.founderSpecies=1",
+            "diet_control:species.enabled=false,diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1,genes.diet.initial=0.5",
+            "diet_species:diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1,genes.diet.initial=0.5",
+        ],
+        "analyses": ["niche", "species"],
+    },
 }
 
 # ----------------------------------------------------------------------------------------------- sensitivity
@@ -256,6 +280,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "results" / "final", help="output root (default results/final)")
     parser.add_argument("--jobs", type=int, help="parallel runs (default: all cores)")
     parser.add_argument("--force", action="store_true", help="re-run finished runs")
+    parser.add_argument("--configuration", choices=["Release", "Debug"], default="Release",
+                        help="Runner build (default Release; Debug if Windows Smart App Control blocks the Release build)")
     args = parser.parse_args()
 
     unknown = [e for e in args.experiments if e not in EXPERIMENTS]
@@ -284,6 +310,8 @@ def main() -> int:
             cmd += ["--jobs", str(args.jobs)]
         if args.force:
             cmd.append("--force")
+        if args.configuration != "Release":
+            cmd += ["--configuration", args.configuration]
         if built:
             cmd.append("--no-build")
         if run(cmd) != 0:

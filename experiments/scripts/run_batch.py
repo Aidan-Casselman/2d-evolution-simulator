@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run many seeded simulations in parallel and collect their summaries.
 
-Builds the Runner once (Release), then launches one process per (condition, seed).
+Builds the Runner once (Release by default; --configuration Debug if Windows Smart App Control blocks a
+fresh Release build), then launches one process per (condition, seed).
 Conditions are every config file x every --variant x every combination of --sweep values.
 
 Examples (from the repo root):
@@ -54,7 +55,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUNNER_PROJECT = REPO_ROOT / "src" / "Runner"
-RUNNER_DLL = RUNNER_PROJECT / "bin" / "Release" / "net8.0" / "EvolutionSim.Runner.dll"
+CONFIGURATIONS = ("Release", "Debug")
+
+
+def runner_dll(configuration: str) -> Path:
+    return RUNNER_PROJECT / "bin" / configuration / "net8.0" / "EvolutionSim.Runner.dll"
+
+
+RUNNER_DLL = runner_dll("Release")  # set from --configuration in main()
 
 
 def parse_seeds(text: str) -> list[int]:
@@ -131,9 +139,9 @@ def git_info() -> dict:
     return {"commit": run("rev-parse", "HEAD"), "dirty": bool(run("status", "--porcelain"))}
 
 
-def build_runner() -> None:
-    print("Building Runner (Release)...", flush=True)
-    result = subprocess.run(["dotnet", "build", str(RUNNER_PROJECT), "-c", "Release", "--nologo", "-v", "q"],
+def build_runner(configuration: str) -> None:
+    print(f"Building Runner ({configuration})...", flush=True)
+    result = subprocess.run(["dotnet", "build", str(RUNNER_PROJECT), "-c", configuration, "--nologo", "-v", "q"],
                             cwd=REPO_ROOT, capture_output=True, text=True)
     if result.returncode != 0:
         sys.stderr.write(result.stdout + result.stderr)
@@ -211,6 +219,9 @@ def main() -> int:
     parser.add_argument("--contest-log", action="store_true", help="write contests.csv for every run")
     parser.add_argument("--force", action="store_true", help="re-run runs that already have a summary.json")
     parser.add_argument("--no-build", action="store_true", help="skip building the Runner")
+    parser.add_argument("--configuration", choices=CONFIGURATIONS, default="Release",
+                        help="Runner build to use (default Release; Debug is slower but gives identical results, "
+                             "useful when Windows Smart App Control blocks a fresh Release build)")
     parser.add_argument("--no-gzip", action="store_true", help="keep the large logs uncompressed")
     args = parser.parse_args()
 
@@ -227,8 +238,10 @@ def main() -> int:
     if out_root.resolve().is_relative_to(results_dir.resolve()):
         (results_dir / ".gdignore").touch()
 
+    global RUNNER_DLL
+    RUNNER_DLL = runner_dll(args.configuration)
     if not args.no_build:
-        build_runner()
+        build_runner(args.configuration)
     if not RUNNER_DLL.exists():
         sys.exit(f"Runner not found at {RUNNER_DLL}. Build it or drop --no-build.")
 
@@ -239,6 +252,7 @@ def main() -> int:
         "command": sys.argv,
         "started": dt.datetime.now().isoformat(timespec="seconds"),
         "git": git_info(),
+        "configuration": args.configuration,
         "seeds": args.seeds,
         "sets": args.sets,
         "sweeps": {k: v for k, v in args.sweep},

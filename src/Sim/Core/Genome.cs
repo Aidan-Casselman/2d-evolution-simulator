@@ -11,6 +11,9 @@ namespace EvolutionSim.Sim.Core;
 /// <param name="Combat">Fight-or-flee decision weights for attacks (aggression toggle only).</param>
 /// <param name="Size">Body size relative to the standard organism (size toggle only; 1 otherwise).</param>
 /// <param name="Diet">0 = herbivore, 1 = carnivore: efficiency on plants vs meat (diet toggle only; 0 otherwise).</param>
+/// <param name="Tag">Species tag, a point on a circle of circumference 1 (species toggle only; 0 otherwise).</param>
+/// <param name="Tolerance">Largest tag distance still counted as own species (species toggle only).</param>
+/// <param name="Hunger">Hunts its own species below this fraction of the reproduction threshold (species toggle only).</param>
 public readonly record struct Genome(
     double SensingRadius,
     double Speed,
@@ -19,7 +22,10 @@ public readonly record struct Genome(
     HoldWeights Hold = default,
     HoldWeights Combat = default,
     double Size = 1,
-    double Diet = 0)
+    double Diet = 0,
+    double Tag = 0,
+    double Tolerance = 0,
+    double Hunger = 0)
 {
     public static Genome CreateInitial(SimConfig config, SimRandom rng)
     {
@@ -41,6 +47,12 @@ public readonly record struct Genome(
             ? HoldWeights.CreateInitial(genes.CombatWeights, rng)
             : default;
 
+        // Drawn last and only with species on, so runs without species keep their exact RNG sequence.
+        var species = config.Species;
+        double tag = !species.Enabled ? 0
+            : species.FounderSpecies > 0 ? rng.NextInt(species.FounderSpecies) / (double)species.FounderSpecies
+            : rng.NextDouble();
+
         return new Genome(
             genes.SensingRadius.Initial,
             genes.Speed.Initial,
@@ -49,7 +61,10 @@ public readonly record struct Genome(
             hold,
             combat,
             config.Size.Enabled ? genes.Size.Initial : 1,
-            config.Diet.Enabled ? genes.Diet.Initial : 0);
+            config.Diet.Enabled ? genes.Diet.Initial : 0,
+            tag,
+            species.Enabled ? genes.Tolerance.Initial : 0,
+            species.Enabled ? genes.Hunger.Initial : 0);
     }
 }
 

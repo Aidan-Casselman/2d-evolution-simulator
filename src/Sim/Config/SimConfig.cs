@@ -25,6 +25,7 @@ public sealed class SimConfig
     public SizeConfig Size { get; set; } = new();
     public DietConfig Diet { get; set; } = new();
     public InvasionConfig Invasion { get; set; } = new();
+    public SpeciesConfig Species { get; set; } = new();
     public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
@@ -100,6 +101,19 @@ public sealed class SimConfig
         Check(Genes.Diet.Min >= 0 && Genes.Diet.Max <= 1, "genes.diet range must lie in [0, 1]");
         Check(Diet.Shape > 0, "diet.shape must be > 0");
         EvolutionSim.Sim.Rules.Invasion.Validate(Invasion, Genes, errors);
+        Genes.Tag.Validate("genes.tag", errors);
+        Genes.Tolerance.Validate("genes.tolerance", errors);
+        Genes.Hunger.Validate("genes.hunger", errors);
+        if (Species.Enabled)
+        {
+            Check(Genes.Tag.Min == 0 && Genes.Tag.Max == 1, "genes.tag range must be [0, 1] (tags live on a circle of circumference 1)");
+            Check(Genes.Tolerance.Min >= 0 && Genes.Tolerance.Max <= 0.5,
+                "genes.tolerance range must lie in [0, 0.5] (0.5 is the largest possible tag distance)");
+            Check(Genes.Hunger.Min >= 0 && Genes.Hunger.Max <= 1, "genes.hunger range must lie in [0, 1]");
+            Check(Species.FounderSpecies >= 0, "species.founderSpecies must be >= 0 (0 = every founder gets a random tag)");
+            Check(Species.ClusterGap > 0 && Species.ClusterGap < 1, "species.clusterGap must be in (0, 1)");
+            Check(Species.MinSpeciesSize >= 1, "species.minSpeciesSize must be >= 1");
+        }
         if (Size.Enabled)
         {
             Check(Genes.Size.Min > 0, "genes.size.min must be > 0");
@@ -227,6 +241,23 @@ public sealed class GenesConfig
     public GeneRange Size { get; set; } = new() { Min = 0.7, Max = 2, Initial = 1 };
     /// <summary>Diet d: 0 = pure herbivore, 1 = pure carnivore (see DietConfig). Only drawn and mutated when diet is enabled.</summary>
     public GeneRange Diet { get; set; } = new() { Min = 0, Max = 1, Initial = 0 };
+    /// <summary>
+    /// Species tag: a position on a circle of circumference 1 (0 and 1 are the same tag). Mutation wraps around
+    /// instead of clamping, so no tag value is special. Mutates slowly by default (0.5% of the circle per birth),
+    /// so lineages keep a recognisable tag for many generations. Initial is ignored: founders' tags come from
+    /// species.founderSpecies. Only drawn and mutated when species is enabled.
+    /// </summary>
+    public GeneRange Tag { get; set; } = new() { Min = 0, Max = 1, Initial = 0, SigmaFraction = 0.005 };
+    /// <summary>
+    /// How different another organism's tag may be (circular distance, 0 to 0.5) for this organism to count it as
+    /// its own species and spare it. 0 = only an identical tag; 0.5 = everyone. Only used when species is enabled.
+    /// </summary>
+    public GeneRange Tolerance { get; set; } = new() { Min = 0, Max = 0.5, Initial = 0.05 };
+    /// <summary>
+    /// Starvation override: below hunger x the reproduction threshold in energy, an organism hunts its own species
+    /// too. 0 = never; 1 = whenever it could not reproduce yet. Only used when species is enabled.
+    /// </summary>
+    public GeneRange Hunger { get; set; } = new() { Min = 0, Max = 1, Initial = 0 };
 }
 
 public sealed class EnergyConfig
@@ -368,6 +399,29 @@ public sealed class InvasionConfig
     public int Tick { get; set; } = 10000;
     public double Fraction { get; set; } = 0.05;
     public Dictionary<string, double> Genes { get; set; } = new();
+}
+
+/// <summary>
+/// Species by tag-based recognition (after Riolo, Cohen and Axelrod 2001). Each organism carries an evolvable tag
+/// (genes.tag), a tolerance (genes.tolerance) and a hunger threshold (genes.hunger). A hunter treats another
+/// organism as its own species when their tags differ by at most its own tolerance, and does not hunt it unless
+/// it is starving (energy below hunger x the reproduction threshold). Recognition is one-sided (it is the hunter's
+/// tolerance that counts) and only affects who is hunted. Species are not defined anywhere in the code: they are
+/// whatever clusters of tags evolve. OFF by default: the genes are never drawn or mutated and runs are
+/// bit-identical to before.
+/// </summary>
+public sealed class SpeciesConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>
+    /// Founders are split at random between this many species with evenly spaced tags (0, 1/k, 2/k, ...).
+    /// 1 = everyone starts as one species (any split has to evolve); 0 = every founder gets a random tag.
+    /// </summary>
+    public int FounderSpecies { get; set; } = 4;
+    /// <summary>For counting species only (logs and HUD): tags further apart than this start a new species.</summary>
+    public double ClusterGap { get; set; } = 0.03;
+    /// <summary>For counting species only: a tag cluster needs this many members to count as a species.</summary>
+    public int MinSpeciesSize { get; set; } = 5;
 }
 
 public sealed class SizeConfig

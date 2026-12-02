@@ -32,7 +32,9 @@ public sealed class TimeSeriesLogger : IDisposable
         // Body size (appended; 1 everywhere unless size is enabled).
         + "mean_size,sd_size,mean_diet,sd_diet,"
         // Invasion test: living members of the invader lineage (appended).
-        + "invaders";
+        + "invaders,"
+        // Species recognition (appended; 0 everywhere unless species is enabled).
+        + "species_count,mean_tolerance,sd_tolerance,mean_hunger,sd_hunger,attacks_within_species,within_species_kills";
 
     private readonly TextWriter _writer;
 
@@ -91,7 +93,12 @@ public sealed class TimeSeriesLogger : IDisposable
             s.KilledByPreyDeaths.ToString(CultureInfo.InvariantCulture),
             Csv.F(p.Size.Mean), Csv.F(p.Size.StdDev),
             Csv.F(p.Diet.Mean), Csv.F(p.Diet.StdDev),
-            p.Invaders.ToString(CultureInfo.InvariantCulture)));
+            p.Invaders.ToString(CultureInfo.InvariantCulture),
+            p.SpeciesCount.ToString(CultureInfo.InvariantCulture),
+            Csv.F(p.Tolerance.Mean), Csv.F(p.Tolerance.StdDev),
+            Csv.F(p.Hunger.Mean), Csv.F(p.Hunger.StdDev),
+            s.AttacksWithinSpecies.ToString(CultureInfo.InvariantCulture),
+            s.WithinSpeciesKills.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -220,7 +227,8 @@ public sealed class SnapshotLogger : IDisposable
         + "sensing,speed,hawkishness,aggression,"
         // Physical contests, predation and foraging state (appended). h_* = hold weights, c_* = combat weights.
         + "target_prey_id,in_fight,foraging_paused,fight_tendency,combat_tendency,"
-        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size,diet,lineage";
+        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size,diet,lineage,"
+        + "tag,tolerance,hunger";
 
     private readonly TextWriter _writer;
 
@@ -252,7 +260,8 @@ public sealed class SnapshotLogger : IDisposable
                 o.TargetPreyId.ToString(ic), Csv.B(o.Fight != null), Csv.B(o.IsForagingPaused(world.Tick)),
                 Csv.F(Behaviour.FightTendency(config, g)), Csv.F(Behaviour.CombatTendency(g)),
                 Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
-                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size), Csv.F(g.Diet), o.Lineage.ToString(ic)));
+                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size), Csv.F(g.Diet), o.Lineage.ToString(ic),
+                Csv.F(g.Tag), Csv.F(g.Tolerance), Csv.F(g.Hunger)));
         }
     }
 
@@ -330,7 +339,8 @@ public sealed class LifeLogger : IDisposable
 {
     public const string BirthHeader =
         "tick,id,parent_id,generation,x,y,energy,sensing,speed,hawkishness,aggression,"
-        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size,diet,lineage";
+        + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size,diet,lineage,"
+        + "tag,tolerance,hunger";
 
     public const string DeathHeader = "tick,id,cause,age,children,x,y";
 
@@ -363,7 +373,8 @@ public sealed class LifeLogger : IDisposable
                 Csv.F(o.Position.X), Csv.F(o.Position.Y), Csv.F(o.Energy),
                 Csv.F(g.SensingRadius), Csv.F(g.Speed), Csv.F(g.Hawkishness), Csv.F(g.Aggression),
                 Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
-                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size), Csv.F(g.Diet), o.Lineage.ToString(ic)));
+                Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size), Csv.F(g.Diet), o.Lineage.ToString(ic),
+                Csv.F(g.Tag), Csv.F(g.Tolerance), Csv.F(g.Hunger)));
         }
 
         foreach (var d in world.DeathsThisTick)
