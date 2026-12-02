@@ -222,6 +222,10 @@ def main() -> int:
     name = args.name or dt.datetime.now().strftime("batch_%Y%m%d_%H%M%S")
     out_root = args.out or (REPO_ROOT / "results" / safe_name(name))
     out_root.mkdir(parents=True, exist_ok=True)
+    # Keep the Godot editor from importing thousands of result files (CSVs, SVG figures) as project assets.
+    results_dir = REPO_ROOT / "results"
+    if out_root.resolve().is_relative_to(results_dir.resolve()):
+        (results_dir / ".gdignore").touch()
 
     if not args.no_build:
         build_runner()
