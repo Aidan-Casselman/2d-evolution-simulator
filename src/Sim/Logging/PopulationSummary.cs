@@ -61,7 +61,9 @@ public sealed record PopulationSummary(
     int SpeciesCount,
     /// <summary>Tolerance and hunger genes (0 for everyone unless species is enabled).</summary>
     GeneStats Tolerance,
-    GeneStats Hunger)
+    GeneStats Hunger,
+    /// <summary>Ready to mate but not yet mated (sex toggle; 0 otherwise).</summary>
+    int WaitingForMate)
 {
     public static PopulationSummary Compute(World world)
     {
@@ -102,7 +104,8 @@ public sealed record PopulationSummary(
             organisms.Count(o => o.Lineage != 0),
             Rules.Species.Count(world),
             GeneStats.Compute(organisms, g => g.Tolerance),
-            GeneStats.Compute(organisms, g => g.Hunger));
+            GeneStats.Compute(organisms, g => g.Hunger),
+            organisms.Count(o => o.ReadySinceTick >= 0));
     }
 }
 

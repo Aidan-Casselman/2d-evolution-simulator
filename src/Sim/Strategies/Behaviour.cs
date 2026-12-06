@@ -13,6 +13,7 @@ public static class Behaviour
     /// <summary>Chase prey or head for the nearest visible food (see <see cref="ChoosePrey"/>), otherwise wander.</summary>
     public static void Move(World world, Organism organism)
     {
+        organism.TargetMateId = -1;
         if (organism.Fight is { } fight)
         {
             // Locked in a food fight or an attack: stays put.
@@ -29,6 +30,21 @@ public static class Behaviour
             // Running from an attacker: straight line, ignores everything.
             organism.TargetFoodId = -1;
             organism.Position = world.Space.Wrap(organism.Position + Vec2.FromAngle(organism.Heading) * step);
+            return;
+        }
+
+        // Sex toggle: a ready organism that sees a ready, compatible mate heads for it, ahead of food and prey.
+        // Always null with sex off (no draws), so asexual runs are unchanged.
+        var mate = Sex.ChooseMate(world, organism);
+        if (mate != null)
+        {
+            organism.TargetMateId = mate.Id;
+            organism.TargetFoodId = -1;
+            var delta = world.Space.Delta(organism.Position, mate.Position);
+            double distance = delta.Length;
+            if (distance > 1e-9)
+                organism.Heading = Math.Atan2(delta.Y, delta.X);
+            organism.Position = world.Space.Wrap(organism.Position + Vec2.FromAngle(organism.Heading) * Math.Min(step, distance));
             return;
         }
 

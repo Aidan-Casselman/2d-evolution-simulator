@@ -11,6 +11,12 @@ public sealed class WorldStats
     }
 
     public long Births { get; internal set; }
+    /// <summary>Births from a mating of two parents (sex toggle; part of Births).</summary>
+    public long SexualBirths { get; internal set; }
+    /// <summary>Asexual births by organisms that waited sex.asexualFallbackTicks without a mate (sex toggle; part of Births).</summary>
+    public long FallbackBirths { get; internal set; }
+    /// <summary>Energy gained above the storage cap and thrown away (sex toggle with sex.maxEnergyFactor > 0).</summary>
+    public double EnergyWasted { get; internal set; }
     public long StarvationDeaths { get; internal set; }
     /// <summary>All non-starvation deaths: FoodFightDeaths + PredatedDeaths + KilledByPreyDeaths.</summary>
     public long KilledDeaths { get; internal set; }

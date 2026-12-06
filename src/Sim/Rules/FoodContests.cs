@@ -59,6 +59,7 @@ internal static class FoodContests
             if (rival == null)
             {
                 eater.Energy += Diet.PlantGain(world, eater, config.Food.Value);
+                Sex.CapEnergy(world, eater);
                 StartDigesting(world, eater);
                 continue;
             }
@@ -120,6 +121,8 @@ internal static class FoodContests
         if (bPayoff > 0) bPayoff = Diet.PlantGain(world, b, bPayoff);
         a.Energy += aPayoff;
         b.Energy += bPayoff;
+        Sex.CapEnergy(world, a);
+        Sex.CapEnergy(world, b);
         if (aPayoff < 0) a.MarkDamaged(-aPayoff, world.Tick); // lost a Hawk-Hawk fight
         if (bPayoff < 0) b.MarkDamaged(-bPayoff, world.Tick);
         if (aPayoff > 0) StartDigesting(world, a);

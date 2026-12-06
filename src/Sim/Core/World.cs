@@ -189,18 +189,25 @@ public sealed class World
         return food;
     }
 
-    internal Organism AddOrganism(Vec2 position, double heading, double energy, Genome genome, Organism? parent)
+    internal Organism AddOrganism(Vec2 position, double heading, double energy, Genome genome, Organism? parent,
+                                  Organism? mate = null)
     {
         var organism = new Organism(
             _nextOrganismId++,
             parent?.Id ?? 0,
-            parent == null ? 0 : parent.Generation + 1,
+            parent == null ? 0 : Math.Max(parent.Generation, mate?.Generation ?? 0) + 1,
             Tick,
             genome,
             Space.Wrap(position),
             heading,
             energy);
+        // Invasion lineage follows the initiating parent (sexual children of mixed pairs count as that parent's).
         if (parent != null) organism.Lineage = parent.Lineage;
+        if (mate != null)
+        {
+            organism.MateId = mate.Id;
+            mate.ChildCount++;
+        }
         _organisms.Add(organism);
         _births.Add(organism);
         Index.Add(organism);

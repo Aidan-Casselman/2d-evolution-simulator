@@ -1381,3 +1381,285 @@ public class SpeciesTests
         Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }
+
+public class SexTests
+{
+    /// <summary>Empty world with sex on and no metabolism, so energies can be checked exactly. Threshold 100, cost 10.</summary>
+    private static SimConfig Config(int fallbackTicks = 0)
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Energy.BaselineDrain = 0;
+        c.Energy.MoveCostCoeff = 0;
+        c.Energy.SenseCostCoeff = 0;
+        c.Sex.Enabled = true;
+        c.Sex.AsexualFallbackTicks = fallbackTicks;
+        return c;
+    }
+
+    private static Genome Body(double tag = 0, double speed = 2) => new(60, speed, 0.5, 0.0, Tag: tag);
+
+    [Fact]
+    public void SexOffMeansFissionAndNoMateSeeking()
+    {
+        var config = Config();
+        config.Sex.Enabled = false;
+        var world = new World(config);
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(), null);
+        world.AddOrganism(new Vec2(530, 500), 0, 120, Body(), null);
+
+        Assert.Null(Sex.ChooseMate(world, a));
+        world.Step();
+        Assert.Equal(2, world.Stats.Births); // each split on its own
+        Assert.Equal(0, world.Stats.SexualBirths);
+        Assert.All(world.Organisms, o => Assert.Equal(0, o.MateId));
+    }
+
+    [Fact]
+    public void TwoReadyCompatibleOrganismsHaveOneChildAndShareTheCost()
+    {
+        var world = new World(Config());
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(), null);
+        var b = world.AddOrganism(new Vec2(505, 500), 0, 100, Body(), null);
+
+        world.Step();
+
+        Assert.Equal(1, world.Stats.Births);
+        Assert.Equal(1, world.Stats.SexualBirths);
+        var child = world.Organisms.Single(o => o != a && o != b);
+        Assert.Equal(new[] { a.Id, b.Id }.Order(), new[] { child.ParentId, child.MateId }.Order());
+        Assert.Equal(1, child.Generation);
+        // Each parent pays half the cost (5) and gives a quarter of what is left: (120-10)/4 = 27.5, (100-10)/4 = 22.5.
+        Assert.Equal(50, child.Energy, 9);
+        Assert.Equal(120 - 5 - 27.5, a.Energy, 9);
+        Assert.Equal(100 - 5 - 22.5, b.Energy, 9);
+        Assert.Equal((1, 1), (a.ChildCount, b.ChildCount));
+        // Energy is conserved apart from the cost actually paid.
+        Assert.Equal(220 - 10, a.Energy + b.Energy + child.Energy, 9);
+    }
+
+    [Fact]
+    public void PairOfEqualParentsGivesTheChildWhatAFissionChildGets()
+    {
+        var world = new World(Config());
+        world.AddOrganism(new Vec2(500, 500), 0, 100, Body(), null);
+        world.AddOrganism(new Vec2(505, 500), 0, 100, Body(), null);
+        world.Step();
+        var child = world.Organisms.Single(o => o.MateId != 0);
+        Assert.Equal((100 - 10) / 2.0, child.Energy, 9); // the fission share
+    }
+
+    [Fact]
+    public void IncompatibleTagsDoNotMate()
+    {
+        var world = new World(Config()); // maxTagDistance 0.05
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(tag: 0.0), null);
+        var b = world.AddOrganism(new Vec2(505, 500), 0, 120, Body(tag: 0.25), null);
+
+        Assert.False(Sex.Compatible(world, a, b));
+        Assert.Null(Sex.ChooseMate(world, a));
+        for (int i = 0; i < 20; i++) world.Step();
+        Assert.Equal(0, world.Stats.Births);
+        Assert.Equal(2, Logging.PopulationSummary.Compute(world).WaitingForMate);
+    }
+
+    [Fact]
+    public void CompatibilityWrapsRoundTheTagCircle()
+    {
+        var world = new World(Config());
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(tag: 0.98), null);
+        var b = world.AddOrganism(new Vec2(505, 500), 0, 120, Body(tag: 0.02), null);
+        Assert.True(Sex.Compatible(world, a, b)); // 0.04 apart across the seam
+    }
+
+    [Fact]
+    public void LoneOrganismWaitsThenFallsBackToFission()
+    {
+        var world = new World(Config(fallbackTicks: 5));
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(), null);
+
+        for (int i = 0; i < 5; i++) world.Step(); // ready since tick 1, waited 4 ticks by tick 5
+        Assert.Equal(0, world.Stats.Births);
+        world.Step();                               // tick 6: waited 5
+        Assert.Equal(1, world.Stats.Births);
+        Assert.Equal(1, world.Stats.FallbackBirths);
+        var child = world.Organisms.Single(o => o != a);
+        Assert.Equal((a.Id, 0), (child.ParentId, child.MateId));
+        Assert.Equal((120 - 10) / 2.0, child.Energy, 9);
+    }
+
+    [Fact]
+    public void ObligateSexNeverFallsBack()
+    {
+        var world = new World(Config(fallbackTicks: 0));
+        world.AddOrganism(new Vec2(500, 500), 0, 500, Body(), null);
+        for (int i = 0; i < 200; i++) world.Step();
+        Assert.Equal(0, world.Stats.Births);
+    }
+
+    [Fact]
+    public void EachGeneComesFromOneParentWithEvenOdds()
+    {
+        var a = new Genome(50, 1, 0.1, 0.2, new HoldWeights(1, 2, 3, 4, 5), new HoldWeights(6, 7, 8, 9, 10), 0.8, 0.1, 0.1, 0.05, 0.1);
+        var b = new Genome(70, 3, 0.9, 0.8, new HoldWeights(-1, -2, -3, -4, -5), new HoldWeights(-6, -7, -8, -9, -10), 1.6, 0.9, 0.12, 0.2, 0.7);
+        var rng = new SimRandom(5);
+        int fromA = 0, genes = 0;
+        for (int i = 0; i < 2000; i++)
+        {
+            var c = Sex.Recombine(a, b, rng);
+            double[] va = Flatten(a), vb = Flatten(b), vc = Flatten(c);
+            for (int k = 0; k < vc.Length; k++)
+            {
+                Assert.True(vc[k] == va[k] || vc[k] == vb[k]);
+                if (vc[k] == va[k]) fromA++;
+                genes++;
+            }
+        }
+        Assert.InRange(fromA / (double)genes, 0.48, 0.52);
+    }
+
+    private static double[] Flatten(Genome g) =>
+    [
+        g.SensingRadius, g.Speed, g.Hawkishness, g.Aggression,
+        g.Hold.Bias, g.Hold.OwnEnergy, g.Hold.OpponentEnergy, g.Hold.Owner, g.Hold.Duration,
+        g.Combat.Bias, g.Combat.OwnEnergy, g.Combat.OpponentEnergy, g.Combat.Owner, g.Combat.Duration,
+        g.Size, g.Diet, g.Tag, g.Tolerance, g.Hunger,
+    ];
+
+    [Fact]
+    public void ChildOfMutationFreeParentsCarriesOnlyParentalGenes()
+    {
+        var config = Config();
+        config.Mutation.SigmaFraction = 0;
+        var world = new World(config);
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, new Genome(50, 1.5, 0.2, 0.1), null);
+        var b = world.AddOrganism(new Vec2(505, 500), 0, 120, new Genome(80, 2.5, 0.7, 0.3), null);
+        world.Step();
+        var g = world.Organisms.Single(o => o.MateId != 0).Genome;
+        Assert.Contains(g.SensingRadius, new[] { 50.0, 80.0 });
+        Assert.Contains(g.Speed, new[] { 1.5, 2.5 });
+        Assert.Contains(g.Hawkishness, new[] { 0.2, 0.7 });
+        Assert.Contains(g.Aggression, new[] { 0.1, 0.3 });
+    }
+
+    [Fact]
+    public void ReadyOrganismHeadsForAVisibleMateOnlyWhenReady()
+    {
+        var world = new World(Config());
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(), null);
+        var b = world.AddOrganism(new Vec2(540, 500), 0, 120, Body(speed: 0), null);
+        var food = world.AddFood(new Vec2(490, 500)); // closer than the mate, but a ready organism wants a mate
+        world.Index.Rebuild();
+
+        Assert.Same(b, Sex.ChooseMate(world, a));
+        Behaviour.Move(world, a);
+        Assert.Equal(b.Id, a.TargetMateId);
+        Assert.Equal(-1, a.TargetFoodId);
+        Assert.Equal(502, a.Position.X, 9);
+
+        a.Energy = 50; // no longer ready: forages instead
+        Assert.Null(Sex.ChooseMate(world, a));
+        Behaviour.Move(world, a);
+        Assert.Equal((-1, food.Id), (a.TargetMateId, a.TargetFoodId));
+    }
+
+    [Fact]
+    public void AnOrganismMatesAtMostOncePerTick()
+    {
+        var world = new World(Config());
+        // Speed 0, so nobody moves; b and c are 16 apart (out of mate range) but both within range of a.
+        // a stays ready after one mating (260 - 5 - 62.5 = 192.5) but its child (62.5 + 27.5 = 90) is not.
+        world.AddOrganism(new Vec2(500, 500), 0, 260, Body(speed: 0), null);
+        world.AddOrganism(new Vec2(500, 492), 0, 120, Body(speed: 0), null);
+        world.AddOrganism(new Vec2(500, 508), 0, 120, Body(speed: 0), null);
+        world.Step();
+        Assert.Equal(1, world.Stats.Births);
+        world.Step();
+        Assert.Equal(2, world.Stats.Births); // the rich one mates with the other next tick
+    }
+
+    [Fact]
+    public void BothParentsCountAsDirectKin()
+    {
+        var world = new World(Config());
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 120, Body(speed: 0), null);
+        var b = world.AddOrganism(new Vec2(505, 500), 0, 120, Body(speed: 0), null);
+        world.Step();
+        var child = world.Organisms.Single(o => o.MateId != 0);
+        Assert.True(child.IsDirectKin(a) && a.IsDirectKin(child));
+        Assert.True(child.IsDirectKin(b) && b.IsDirectKin(child));
+        Assert.False(a.IsDirectKin(b)); // founders are unrelated
+    }
+
+    [Fact]
+    public void SexRunsAreDeterministic()
+    {
+        static List<(int, double, double, double, int)> Run()
+        {
+            var config = new SimConfig { Seed = 11 };
+            config.Sex.Enabled = true;
+            config.Sex.AsexualFallbackTicks = 100;
+            config.Species.Enabled = true;
+            var world = new World(config);
+            for (int i = 0; i < 400; i++) world.Step();
+            return world.Organisms.Select(o => (o.Id, o.Position.X, o.Position.Y, o.Energy, o.MateId)).ToList();
+        }
+        var first = Run();
+        Assert.Equal(first, Run());
+        Assert.Contains(first, o => o.Item5 != 0); // some sexual children exist
+    }
+
+    [Theory]
+    [InlineData(true, 145, 150, 15)]   // food value 20: 165 capped at 1.5 x 100, 15 wasted
+    [InlineData(true, 100, 120, 0)]    // under the cap: nothing wasted
+    [InlineData(false, 145, 165, 0)]   // sex off: no cap
+    public void StoredEnergyIsCappedOnlyWithSexOn(bool sex, double start, double expected, double wasted)
+    {
+        var config = Config();
+        config.Sex.Enabled = sex;
+        var world = new World(config);
+        // A lone organism (no mate in sight) sitting on food; speed 0 so it stays put.
+        var a = world.AddOrganism(new Vec2(500, 500), 0, start, Body(speed: 0), null);
+        world.AddFood(new Vec2(500, 500));
+        world.Step();
+        if (!sex && start >= 100)
+        {
+            // Asexual: it ate (165) and then split, so check the gain through the pair instead.
+            Assert.Equal(expected - 10, a.Energy + world.Organisms.Single(o => o != a).Energy, 9);
+            return;
+        }
+        Assert.Equal(expected, a.Energy, 9);
+        Assert.Equal(wasted, world.Stats.EnergyWasted, 9);
+    }
+
+    [Fact]
+    public void CapStopsALateMeetingFromBecomingABurst()
+    {
+        var world = new World(Config());
+        // Both at the cap: two matings at most, and no child is born ready to mate.
+        world.AddOrganism(new Vec2(500, 500), 0, 150, Body(speed: 0), null);
+        world.AddOrganism(new Vec2(505, 500), 0, 150, Body(speed: 0), null);
+        for (int i = 0; i < 20; i++) world.Step();
+        Assert.Equal(2, world.Stats.Births);
+        Assert.All(world.Organisms.Where(o => o.MateId != 0), c => Assert.True(c.Energy < 100));
+    }
+
+    [Theory]
+    [InlineData(0, 0.05, 0)]
+    [InlineData(10, 0.6, 0)]
+    [InlineData(10, -0.1, 0)]
+    [InlineData(10, 0.05, -1)]
+    [InlineData(10, 0.05, 0, 0.5)] // a cap below the threshold
+    public void BadSexConfigIsRejected(double mateRange, double maxTagDistance, int fallback, double maxEnergyFactor = 1.5)
+    {
+        var config = new SimConfig();
+        config.Sex.Enabled = true;
+        config.Sex.MaxEnergyFactor = maxEnergyFactor;
+        config.Sex.MateRange = mateRange;
+        config.Sex.MaxTagDistance = maxTagDistance;
+        config.Sex.AsexualFallbackTicks = fallback;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}

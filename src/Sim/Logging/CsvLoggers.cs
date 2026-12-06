@@ -34,7 +34,9 @@ public sealed class TimeSeriesLogger : IDisposable
         // Invasion test: living members of the invader lineage (appended).
         + "invaders,"
         // Species recognition (appended; 0 everywhere unless species is enabled).
-        + "species_count,mean_tolerance,sd_tolerance,mean_hunger,sd_hunger,attacks_within_species,within_species_kills";
+        + "species_count,mean_tolerance,sd_tolerance,mean_hunger,sd_hunger,attacks_within_species,within_species_kills,"
+        // Sexual reproduction (appended; 0 everywhere unless sex is enabled). Births are cumulative like births.
+        + "sexual_births,fallback_births,waiting_for_mate";
 
     private readonly TextWriter _writer;
 
@@ -98,7 +100,10 @@ public sealed class TimeSeriesLogger : IDisposable
             Csv.F(p.Tolerance.Mean), Csv.F(p.Tolerance.StdDev),
             Csv.F(p.Hunger.Mean), Csv.F(p.Hunger.StdDev),
             s.AttacksWithinSpecies.ToString(CultureInfo.InvariantCulture),
-            s.WithinSpeciesKills.ToString(CultureInfo.InvariantCulture)));
+            s.WithinSpeciesKills.ToString(CultureInfo.InvariantCulture),
+            s.SexualBirths.ToString(CultureInfo.InvariantCulture),
+            s.FallbackBirths.ToString(CultureInfo.InvariantCulture),
+            p.WaitingForMate.ToString(CultureInfo.InvariantCulture)));
     }
 
     public void Dispose() => _writer.Dispose();
@@ -228,7 +233,9 @@ public sealed class SnapshotLogger : IDisposable
         // Physical contests, predation and foraging state (appended). h_* = hold weights, c_* = combat weights.
         + "target_prey_id,in_fight,foraging_paused,fight_tendency,combat_tendency,"
         + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size,diet,lineage,"
-        + "tag,tolerance,hunger";
+        + "tag,tolerance,hunger,"
+        // Second parent of a sexually produced organism (0 for founders and fission children).
+        + "mate_id";
 
     private readonly TextWriter _writer;
 
@@ -261,7 +268,7 @@ public sealed class SnapshotLogger : IDisposable
                 Csv.F(Behaviour.FightTendency(config, g)), Csv.F(Behaviour.CombatTendency(g)),
                 Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
                 Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size), Csv.F(g.Diet), o.Lineage.ToString(ic),
-                Csv.F(g.Tag), Csv.F(g.Tolerance), Csv.F(g.Hunger)));
+                Csv.F(g.Tag), Csv.F(g.Tolerance), Csv.F(g.Hunger), o.MateId.ToString(ic)));
         }
     }
 
@@ -340,7 +347,9 @@ public sealed class LifeLogger : IDisposable
     public const string BirthHeader =
         "tick,id,parent_id,generation,x,y,energy,sensing,speed,hawkishness,aggression,"
         + "h_bias,h_own_energy,h_opp_energy,h_owner,h_duration,c_bias,c_own_energy,c_opp_energy,c_attacker,c_duration,size,diet,lineage,"
-        + "tag,tolerance,hunger";
+        + "tag,tolerance,hunger,"
+        // Second parent of a sexually produced organism (0 for founders and fission children).
+        + "mate_id";
 
     public const string DeathHeader = "tick,id,cause,age,children,x,y";
 
@@ -374,7 +383,7 @@ public sealed class LifeLogger : IDisposable
                 Csv.F(g.SensingRadius), Csv.F(g.Speed), Csv.F(g.Hawkishness), Csv.F(g.Aggression),
                 Csv.F(h.Bias), Csv.F(h.OwnEnergy), Csv.F(h.OpponentEnergy), Csv.F(h.Owner), Csv.F(h.Duration),
                 Csv.F(c.Bias), Csv.F(c.OwnEnergy), Csv.F(c.OpponentEnergy), Csv.F(c.Owner), Csv.F(c.Duration), Csv.F(g.Size), Csv.F(g.Diet), o.Lineage.ToString(ic),
-                Csv.F(g.Tag), Csv.F(g.Tolerance), Csv.F(g.Hunger)));
+                Csv.F(g.Tag), Csv.F(g.Tolerance), Csv.F(g.Hunger), o.MateId.ToString(ic)));
         }
 
         foreach (var d in world.DeathsThisTick)

@@ -299,6 +299,7 @@ public partial class SimViewer : Node2D
 
     /// <summary>Pure red is reserved for attacks; food fights are orange.</summary>
     private static readonly Color AttackColor = new(1, 0, 0);
+    private static readonly Color MateColor = new(1.0f, 0.45f, 0.85f);
 
     private bool Physical => _config.Contest.Mode == ContestMode.Physical;
     private bool Predation => _config.Aggression.Enabled;
@@ -348,6 +349,8 @@ public partial class SimViewer : Node2D
         Organism? selected = null;
         if (Predation && _showAttacks)
             DrawChaseLines();
+        if (_config.Sex.Enabled)
+            DrawMateLines();
 
         foreach (var organism in _world.Organisms)
         {
@@ -414,6 +417,22 @@ public partial class SimViewer : Node2D
     /// fighting or the hunter is still chasing, then fades, so a chain of one-tick attacks reads as one hunt.
     /// Drawn under the bodies; bolder when the selected organism is involved.
     /// </summary>
+    /// <summary>A pink line from every organism heading for a mate to that mate (sex toggle). Drawn under the bodies.</summary>
+    private void DrawMateLines()
+    {
+        _byId.Clear();
+        foreach (var o in _world.Organisms) _byId[o.Id] = o;
+        foreach (var o in _world.Organisms)
+        {
+            if (o.TargetMateId < 0 || !_byId.TryGetValue(o.TargetMateId, out var mate)) continue;
+            bool involvesSelected = o.Id == _selectedId || mate.Id == _selectedId;
+            var from = ToV(o.Position);
+            var delta = _world.Space.Delta(o.Position, mate.Position);
+            DrawLine(from, from + new Vector2((float)delta.X, (float)delta.Y),
+                new Color(MateColor, 0.8f), involvesSelected ? 2.5f : 1.5f);
+        }
+    }
+
     private void DrawChaseLines()
     {
         if (_chases.Count == 0) return;
@@ -542,6 +561,10 @@ public partial class SimViewer : Node2D
             sb.AppendLine(string.Format(ic, "species ON   {0} species   tolerance {1:F3} ± {2:F3}   hunger {3:F2} ± {4:F2}   attacks on own species {5} (kills {6})",
                 p.SpeciesCount, p.Tolerance.Mean, p.Tolerance.StdDev, p.Hunger.Mean, p.Hunger.StdDev,
                 s.AttacksWithinSpecies, s.WithinSpeciesKills));
+        if (_config.Sex.Enabled)
+            sb.AppendLine(string.Format(ic, "sex ON   sexual births {0}   asexual fallback {1}   waiting for a mate {2}   mates if tags within {3:F3}{4}",
+                s.SexualBirths, s.FallbackBirths, p.WaitingForMate, _config.Sex.MaxTagDistance,
+                _config.Sex.AsexualFallbackTicks > 0 ? string.Format(ic, "   splits alone after {0} ticks", _config.Sex.AsexualFallbackTicks) : "   (obligate)"));
         sb.AppendLine(string.Format(ic, "births {0}   eaten {1}   deaths: starved {2}   food fight {3}   predated {4}   hunter killed by prey {5}",
             s.Births, s.FoodEaten, s.StarvationDeaths, s.FoodFightDeaths, s.PredatedDeaths, s.KilledByPreyDeaths));
         if (_config.Food.Depletion.Enabled && _world.FoodPatches.Count > 0)
@@ -567,8 +590,10 @@ public partial class SimViewer : Node2D
         {
             var g = selected.Genome;
             sb.AppendLine();
-            sb.AppendLine(string.Format(ic, "#{0}  parent #{1}  gen {2}  age {3}  children {4}{5}",
-                selected.Id, selected.ParentId, selected.Generation, selected.Age, selected.ChildCount,
+            sb.AppendLine(string.Format(ic, "#{0}  parent {1}  gen {2}  age {3}  children {4}{5}",
+                selected.Id,
+                selected.MateId != 0 ? string.Format(ic, "#{0} x #{1}", selected.ParentId, selected.MateId) : "#" + selected.ParentId.ToString(ic),
+                selected.Generation, selected.Age, selected.ChildCount,
                 (_config.Size.Enabled ? string.Format(ic, "  size {0:F2}", g.Size) : "")
                 + (_config.Diet.Enabled ? string.Format(ic, "  diet {0:F2}", g.Diet) : "")
                 + (_config.Species.Enabled ? string.Format(ic, "  tag {0:F3}  tolerance {1:F3}  hunger {2:F2}{3}",
@@ -584,10 +609,12 @@ public partial class SimViewer : Node2D
                         fight.Kind == FightKind.Attack ? "" : fight.Owner == selected ? " as owner" : " as intruder",
                         _world.Tick - fight.StartTick, fight.Exchanges)
                 : selected.IsFleeing(_world.Tick) ? string.Format(ic, "FLEEING ({0} ticks)", selected.FleeEndTick - _world.Tick)
+                : selected.TargetMateId >= 0 ? "SEEKING MATE #" + selected.TargetMateId
                 : selected.TargetPreyId >= 0 ? "HUNTING #" + selected.TargetPreyId
                 : selected.IsRetreating(_world.Tick) ? string.Format(ic, "retreating ({0} ticks)", selected.RetreatEndTick - _world.Tick)
                 : selected.IsDigesting(_world.Tick) ? string.Format(ic, "digesting ({0} ticks)", selected.DigestEndTick - _world.Tick)
-                : selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering"));
+                : selected.TargetFoodId >= 0 ? "food #" + selected.TargetFoodId : "wandering")
+                + (selected.ReadySinceTick >= 0 ? string.Format(ic, "   ready to mate ({0} ticks waiting)", _world.Tick - selected.ReadySinceTick) : ""));
             if (Physical)
             {
                 var w = g.Hold;
@@ -624,6 +651,8 @@ public partial class SimViewer : Node2D
                 : Physical
                 ? "Colour: blue = tends to leave, red = tends to hold.  Pulsing orange ring: food fight in progress.\nRings when it ends: orange someone died, yellow one left, cyan both left"
                 : "Colour: blue = dove, red = hawk.  Rings: contests (orange HH, yellow HD, cyan DD)");
+            if (_config.Sex.Enabled)
+                sb.AppendLine("Pink line = ready to mate, heading for a ready, compatible mate");
             if (!_showAttacks)
                 sb.AppendLine("Combat visuals hidden (K to show)");
             else

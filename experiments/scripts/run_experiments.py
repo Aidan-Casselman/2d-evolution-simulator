@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the project's headline experiments (E1-E7) and analyse them. One command reproduces every result.
+"""Run the project's headline experiments (E1-E8) and analyse them. One command reproduces every result.
 
     python experiments/scripts/run_experiments.py                 # all experiments, 30 seeds each
     python experiments/scripts/run_experiments.py E2 E3 --seeds 1-5 --out results/quick
@@ -30,6 +30,10 @@ Experiments (each condition x every seed; see docs/decisions.md for the hypothes
                        species unless starving). Species off vs on; strict recognition (no starvation override);
                        one founder species (can species split?); and the diet world with and without species.
                        Do species coexist, and do they become distinct roles (a predator species)?
+  E8 sex          H4   Sexual reproduction (sexual.json = species.json + obligate sex between organisms whose tags are
+                       within 0.05): asexual vs obligate vs facultative sex (fission after 200 ticks without a mate);
+                       one founder species (does sex split it?); open mating (any tag, so species can hybridise);
+                       and sex vs asexual without species. Does sex keep species apart or change what evolves?
 
 Sensitivity analysis (one parameter at a time, to half and double its default; analysis/sensitivity.py reports
 which headline conclusions survive each change):
@@ -43,7 +47,7 @@ For each experiment it writes, under <out>/<experiment>/:
   summary.txt (summarize_batch.py: traits, deaths by cause, contest counts per condition, with CIs),
   egta.txt and egta.json (analysis/egta.py: payoff matrices, game classification, ESS, replicator dynamics),
   niche.txt and niche.json (analysis/niche.py: diet specialisation, size/aggression/diet correlations),
-  species.txt and species.json for E7 (analysis/species.py: coexistence, recognition, species differentiation),
+  species.txt and species.json for E7 and E8 (analysis/species.py: coexistence, recognition, species differentiation),
   sensitivity.txt, sensitivity.json and sensitivity_*.svg for S1-S3 (analysis/sensitivity.py).
 
 If Windows Smart App Control blocks a freshly built Release Runner, add --configuration Debug (slower, same results).
@@ -185,6 +189,25 @@ EXPERIMENTS: dict[str, dict] = {
             "one_species:species.founderSpecies=1",
             "diet_control:species.enabled=false,diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1,genes.diet.initial=0.5",
             "diet_species:diet.enabled=true,aggression.killValue=Prey,aggression.killEnergyMultiplier=1,genes.diet.initial=0.5",
+        ],
+        "analyses": ["niche", "species"],
+    },
+    "E8": {
+        # Sexual reproduction: two ready organisms with tags within sex.maxTagDistance have one child (uniform
+        # crossover, then mutation); each parent pays half a fission. sexual.json = species.json + obligate sex.
+        "name": "E8_sex",
+        "config": "sexual.json",
+        "sets": ["logging.contestLog=false"],
+        "contest_log": False,
+        "sweeps": [],
+        "variants": [
+            "asexual:sex.enabled=false",
+            "sexual:",
+            "facultative:sex.asexualFallbackTicks=200",
+            "one_species:species.founderSpecies=1",
+            "open_mating:sex.maxTagDistance=0.5",
+            "asexual_no_species:sex.enabled=false,species.enabled=false",
+            "sexual_no_species:species.enabled=false",
         ],
         "analyses": ["niche", "species"],
     },

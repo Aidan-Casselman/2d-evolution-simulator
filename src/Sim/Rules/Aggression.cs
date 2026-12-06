@@ -129,6 +129,7 @@ internal static class Aggression
         {
             // How much meat the kill is worth (aggression.killValue); how much of it the killer can use depends on its diet.
             killer.Energy += Diet.MeatGain(world, killer, MeatValue(world, fight, killer == attacker ? defender : attacker));
+            Sex.CapEnergy(world, killer);
             FoodContests.StartDigesting(world, killer);
             if (killer == attacker)
             {

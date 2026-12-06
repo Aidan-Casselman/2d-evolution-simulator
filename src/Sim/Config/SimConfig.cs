@@ -26,6 +26,7 @@ public sealed class SimConfig
     public DietConfig Diet { get; set; } = new();
     public InvasionConfig Invasion { get; set; } = new();
     public SpeciesConfig Species { get; set; } = new();
+    public SexConfig Sex { get; set; } = new();
     public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
@@ -113,6 +114,15 @@ public sealed class SimConfig
             Check(Species.FounderSpecies >= 0, "species.founderSpecies must be >= 0 (0 = every founder gets a random tag)");
             Check(Species.ClusterGap > 0 && Species.ClusterGap < 1, "species.clusterGap must be in (0, 1)");
             Check(Species.MinSpeciesSize >= 1, "species.minSpeciesSize must be >= 1");
+        }
+        if (Sex.Enabled)
+        {
+            Check(Sex.MateRange > 0, "sex.mateRange must be > 0");
+            Check(Sex.MaxTagDistance >= 0 && Sex.MaxTagDistance <= 0.5,
+                "sex.maxTagDistance must be in [0, 0.5] (0.5 = every tag is compatible)");
+            Check(Sex.AsexualFallbackTicks >= 0, "sex.asexualFallbackTicks must be >= 0 (0 = sex is obligate)");
+            Check(Sex.MaxEnergyFactor == 0 || Sex.MaxEnergyFactor >= 1,
+                "sex.maxEnergyFactor must be 0 (no cap) or >= 1 (below 1 nobody could reach the reproduction threshold)");
         }
         if (Size.Enabled)
         {
@@ -422,6 +432,36 @@ public sealed class SpeciesConfig
     public double ClusterGap { get; set; } = 0.03;
     /// <summary>For counting species only: a tag cluster needs this many members to count as a species.</summary>
     public int MinSpeciesSize { get; set; } = 5;
+}
+
+/// <summary>
+/// Sexual reproduction between compatible organisms. An organism at its reproduction threshold is ready to mate:
+/// it heads for the nearest ready, compatible organism it can see, and when the two are within mateRange they
+/// have one child together. Compatible = tags at most maxTagDistance apart, so with species on, distant species
+/// cannot interbreed (with species off every tag is 0 and everyone is compatible). Each parent pays half of what a
+/// fission would cost it (half the reproduction cost, and a quarter of what remains goes to the child), so a pair
+/// gives its child what a fission child gets, and each parent can breed twice as often for half a child each time.
+/// The child's genes are a uniform crossover of its parents' genes (each gene from either parent with probability
+/// 1/2), then mutated as usual. OFF by default: reproduction stays asexual fission and runs are bit-identical.
+/// </summary>
+public sealed class SexConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>Two ready organisms this close (centre to centre) mate.</summary>
+    public double MateRange { get; set; } = 10;
+    /// <summary>Largest tag distance at which two organisms can still mate (reproductive isolation). 0.5 = anyone.</summary>
+    public double MaxTagDistance { get; set; } = 0.05;
+    /// <summary>
+    /// An organism that has been ready for this many ticks without finding a mate splits asexually instead
+    /// (facultative sex). 0 = never: sex is obligate.
+    /// </summary>
+    public int AsexualFallbackTicks { get; set; } = 0;
+    /// <summary>
+    /// Most energy an organism can store, as a multiple of its reproduction threshold; food or meat beyond it is
+    /// wasted. Stops organisms waiting for a mate from piling up energy. 0 = no cap. Only applies with sex on
+    /// (asexual organisms split as soon as they reach the threshold, so they never pile up energy).
+    /// </summary>
+    public double MaxEnergyFactor { get; set; } = 1.5;
 }
 
 public sealed class SizeConfig

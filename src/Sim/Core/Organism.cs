@@ -34,8 +34,10 @@ public sealed class Organism
     }
 
     public int Id { get; }
-    /// <summary>0 for founders.</summary>
+    /// <summary>0 for founders. With sexual reproduction, the parent that initiated the mating.</summary>
     public int ParentId { get; }
+    /// <summary>The second parent of a sexually produced child; 0 for founders and asexual (fission) children.</summary>
+    public int MateId { get; internal set; }
     public int Generation { get; }
     public int BirthTick { get; }
     public Genome Genome { get; }
@@ -79,12 +81,24 @@ public sealed class Organism
     /// <summary>Organism this one is hunting this tick, or -1. Used by attacks and the viewer.</summary>
     public int TargetPreyId { get; internal set; } = -1;
 
+    /// <summary>Organism this one is heading for to mate this tick, or -1 (sex toggle). Used by the viewer.</summary>
+    public int TargetMateId { get; internal set; } = -1;
+
+    /// <summary>Tick this organism became ready to mate without having mated since, or -1 (sex toggle).</summary>
+    public int ReadySinceTick { get; internal set; } = -1;
+
     /// <summary>First tick at which this organism may start another attack.</summary>
     public int AttackCooldownEndTick { get; internal set; }
 
-    /// <summary>Parent, child or sibling (shared parent). Founders (parent id 0) are unrelated.</summary>
+    /// <summary>
+    /// Parent, child or sibling (at least one shared parent). Founders (parent id 0) are unrelated. With sex off every
+    /// MateId is 0, so the extra terms are always false and this is the original asexual rule.
+    /// </summary>
     public bool IsDirectKin(Organism other) =>
-        other.ParentId == Id || ParentId == other.Id || (ParentId != 0 && ParentId == other.ParentId);
+        other.ParentId == Id || ParentId == other.Id || (ParentId != 0 && ParentId == other.ParentId)
+        || other.MateId == Id || (MateId != 0 && MateId == other.Id)
+        || (MateId != 0 && (MateId == other.MateId || MateId == other.ParentId))
+        || (ParentId != 0 && ParentId == other.MateId);
 
     /// <summary>Tick this organism last took damage (fights, attacks, a lost Hawk-Hawk contest), or -1. Viewer feedback only.</summary>
     public int LastDamageTick { get; private set; } = -1;
@@ -107,4 +121,7 @@ public sealed class Organism
 
     // One food interaction per organism per tick.
     internal int LastFoodActionTick = -1;
+
+    // One mating per organism per tick (sex toggle), as initiator or as mate.
+    internal int LastMatedTick = -1;
 }
