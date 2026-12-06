@@ -2,14 +2,14 @@
 
 > Put this file at `docs/decisions.md` in the repo. It is the written source of truth for the project, so a fresh Claude Code session can pick up without the earlier chat. Sections 1-2 double as instructions for the coding assistant; you can also copy them into a root `CLAUDE.md`.
 
-Last updated: 2026-11-02
+Last updated: 2026-12-06
 
 ---
 
 ## 1. Rules for the coding assistant
 
 - Solution file: `EvolutionSim.sln`. Build everything with `dotnet build EvolutionSim.sln`.
-- **`src/Sim` is a plain `net8.0` class library with NO Godot references.** It must never contain `using Godot;`. The Godot project (viewer) references it, never the other way around.
+- **`src/Sim` is a plain `net10.0` class library with NO Godot references.** It must never contain `using Godot;`. The Godot project (viewer) references it, never the other way around.
 - All tuning values live in one `SimConfig` record loaded from JSON. Do not hard-code parameters in the sim logic.
 - Everything is deterministic: one seeded RNG per run, fixed timestep, shuffled-but-seeded organism processing order. The same config and seed must reproduce the same run exactly.
 - Build in thin vertical slices (section 9) and run each one before starting the next.
@@ -68,7 +68,7 @@ Why keep the matrix mode: theory gives an exact answer for it (Hawk share → V/
 
 - Engine: **Godot 4, .NET build** (not the standard build), with C#. The Godot version is shown in Help → About.
 - Editor: VS Code with the C# Dev Kit. External editor is set in Godot under Editor Settings → Dotnet → Editor.
-- SDKs: .NET 10 SDK is installed, and the **.NET 8 SDK was also installed**. Godot's editor tooling needs .NET 8 (it failed with a `Microsoft.Build ... Version=15.1.0.0` error otherwise). Godot projects target `net8.0`.
+- SDKs: .NET 10 and .NET 8 SDKs are installed. The solution targets `net10.0`; keep the .NET 8 SDK available until Godot editor tooling is verified with the updated target.
 - Renderer: Compatibility or Forward+ (undecided). Our 2D viewer will not be affected much, and headless batch runs use no renderer at all. It can be switched later in Project Settings.
 - Viewer drawing: one node drawing all organisms (a single `_Draw()` override on an arena node, or `MultiMeshInstance2D`), not one node per organism.
 - Version control: Git, with the repo on GitHub (set up and pushed).
@@ -109,7 +109,7 @@ Only the big split is fixed. Subfolders are created when code needs them and mov
 ├── EvolutionSim.csproj        # Godot project (viewer only)
 ├── project.godot
 ├── src/
-│   ├── Sim/                   # class library, net8.0, no Godot
+│   ├── Sim/                   # class library, net10.0, no Godot
 │   ├── Runner/                # console app: reads config, runs sim, writes results
 │   └── Viewer/                # Godot scripts that draw sim state
 ├── tests/
@@ -127,9 +127,9 @@ Only the big split is fixed. Subfolders are created when code needs them and mov
 Suggested setup commands (PowerShell, from the repo root):
 
 ```powershell
-dotnet new classlib -n Sim -o src/Sim -f net8.0
-dotnet new console -n Runner -o src/Runner -f net8.0
-dotnet new xunit -n Sim.Tests -o tests/Sim.Tests -f net8.0
+dotnet new classlib -n Sim -o src/Sim -f net10.0
+dotnet new console -n Runner -o src/Runner -f net10.0
+dotnet new xunit -n Sim.Tests -o tests/Sim.Tests -f net10.0
 dotnet add src/Runner reference src/Sim
 dotnet add tests/Sim.Tests reference src/Sim
 dotnet add EvolutionSim.csproj reference src/Sim/Sim.csproj

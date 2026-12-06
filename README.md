@@ -6,7 +6,7 @@ Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Org
 
 | Path | What |
 |---|---|
-| `src/Sim/` | Simulation library (`net8.0`, no Godot). `Config/`, `Core/` (World, Organism, Genome, Step loop), `Rules/`, `Strategies/`, `Spatial/`, `Logging/` |
+| `src/Sim/` | Simulation library (`net10.0`, no Godot). `Config/`, `Core/` (World, Organism, Genome, Step loop), `Rules/`, `Strategies/`, `Spatial/`, `Logging/` |
 | `src/Runner/` | Headless console app: config in, CSVs out |
 | `src/Viewer/` | Godot scripts that draw sim state |
 | `scenes/main.tscn` | Main Godot scene (the viewer) |

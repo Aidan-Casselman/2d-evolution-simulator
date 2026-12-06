@@ -59,7 +59,13 @@ CONFIGURATIONS = ("Release", "Debug")
 
 
 def runner_dll(configuration: str) -> Path:
-    return RUNNER_PROJECT / "bin" / configuration / "net8.0" / "EvolutionSim.Runner.dll"
+    # Read the target framework from Runner.csproj so a retarget (e.g. net8.0 -> net10.0) never leaves this
+    # pointing at a stale build from the old framework.
+    match = re.search(r"<TargetFramework>\s*([^<\s]+)\s*</TargetFramework>",
+                      (RUNNER_PROJECT / "Runner.csproj").read_text(encoding="utf-8"))
+    if match is None:
+        sys.exit("Could not find <TargetFramework> in src/Runner/Runner.csproj.")
+    return RUNNER_PROJECT / "bin" / configuration / match.group(1) / "EvolutionSim.Runner.dll"
 
 
 RUNNER_DLL = runner_dll("Release")  # set from --configuration in main()
