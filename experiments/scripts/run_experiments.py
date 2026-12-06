@@ -47,6 +47,8 @@ For each experiment it writes, under <out>/<experiment>/:
   summary.txt (summarize_batch.py: traits, deaths by cause, contest counts per condition, with CIs),
   egta.txt and egta.json (analysis/egta.py: payoff matrices, game classification, ESS, replicator dynamics),
   niche.txt and niche.json (analysis/niche.py: diet specialisation, size/aggression/diet correlations),
+  gamemap.txt, gamemap.json and gamemap.svg for E4 (analysis/gamemap.py: which game appears under each food rate x
+    clumping condition, with escalation and realised density),
   species.txt and species.json for E7 and E8 (analysis/species.py: coexistence, recognition, species differentiation),
   sensitivity.txt, sensitivity.json and sensitivity_*.svg for S1-S3 (analysis/sensitivity.py).
 
@@ -136,6 +138,8 @@ EXPERIMENTS: dict[str, dict] = {
         "sets": [],
         "sweeps": ["food.spawnRate=1.5,3,4.5", "food.patchCount=0,8,32"],
         "variants": [],
+        # gamemap.py reads egta.json, so it must come after egta.
+        "analyses": ["egta", "niche", "gamemap"],
     },
     "E5": {
         "name": "E5_diet",

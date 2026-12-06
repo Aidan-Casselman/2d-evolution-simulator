@@ -8,4 +8,8 @@ results/
 *.tmp
 # IDE
 .vs/
+.vscode/
 *.user
+# Python caches (analysis scripts and their tests)
+__pycache__/
+*.pyc
