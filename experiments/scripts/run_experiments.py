@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the project's headline experiments (E1-E8) and analyse them. One command reproduces every result.
+"""Run the project's headline experiments (E1-E9) and analyse them. One command reproduces every result.
 
     python experiments/scripts/run_experiments.py                 # all experiments, 30 seeds each
     python experiments/scripts/run_experiments.py E2 E3 --seeds 1-5 --out results/quick
@@ -34,6 +34,10 @@ Experiments (each condition x every seed; see docs/decisions.md for the hypothes
                        within 0.05): asexual vs obligate vs facultative sex (fission after 200 ticks without a mate);
                        one founder species (does sex split it?); open mating (any tag, so species can hybridise);
                        and sex vs asexual without species. Does sex keep species apart or change what evolves?
+  E9 tag invasion ESS  Invasion tests in the E7 species world: hunters (aggression 0.5) with the residents' evolved
+                       recognition rule, against hunters that attack anyone (tolerance 0), never eat kin (hunger 0) or
+                       eat kin whenever hungry (hunger 1); residents that never spare anyone invaded by restrained
+                       hunters; and big aggressive hunters (size 1.8, aggression 0.8) asexual vs under obligate sex.
 
 Sensitivity analysis (one parameter at a time, to half and double its default; analysis/sensitivity.py reports
 which headline conclusions survive each change):
@@ -73,6 +77,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIGS = REPO_ROOT / "experiments" / "configs"
 SCRIPTS = REPO_ROOT / "experiments" / "scripts"
+
+# E9: a hunter invader with a given recognition rule; residents that never spare anyone (tolerance fixed at 0).
+TAG_HUNTER = "invasion.genes.aggression=0.5,invasion.genes.tolerance={tol},invasion.genes.hunger={hunger}"
+OPEN = "genes.tolerance.initial=0,genes.tolerance.mutate=false"
 
 EXPERIMENTS: dict[str, dict] = {
     "E1": {
@@ -221,6 +229,36 @@ EXPERIMENTS: dict[str, dict] = {
         ],
         "analyses": ["niche", "species"],
     },
+    "E9": {
+        # Tag-strategy invasion tests: E6's invasion test in the E7 species world. Tolerance and hunger only matter
+        # to an organism that hunts, so every tag invader is a hunter (aggression 0.5), compared with a hunter that
+        # uses the residents' evolved rule (tolerance 0.11, hunger 0.17, as evolved in E7) as well as with the
+        # neutral control. "open" residents never spare anyone (tolerance fixed at 0): can restraint invade them?
+        # "package" invaders are big, aggressive hunters (size 1.8, aggression 0.8), asexual (tag_) or under
+        # obligate sex (sex_, = sexual.json): can recombination stop the hunter strategy from spreading?
+        "name": "E9_tag_invasion",
+        "config": "species.json",
+        "sets": ["invasion.enabled=true", "invasion.tick=10000", "invasion.fraction=0.05", "logging.contestLog=false"],
+        "contest_log": False,
+        "sweeps": [],
+        "variants": [
+            "tag_neutral:",
+            "tag_hunter:" + TAG_HUNTER.format(tol=0.11, hunger=0.17),
+            "tag_attackall:" + TAG_HUNTER.format(tol=0, hunger=0.17),
+            "tag_nevercheat:" + TAG_HUNTER.format(tol=0.11, hunger=0),
+            "tag_alwayscheat:" + TAG_HUNTER.format(tol=0.11, hunger=1),
+            "tag_package:invasion.genes.size=1.8,invasion.genes.aggression=0.8",
+            "open_neutral:" + OPEN,
+            "open_hunter:" + OPEN + ",invasion.genes.aggression=0.5,invasion.genes.tolerance=0",
+            "open_restrained:" + OPEN + ",invasion.genes.aggression=0.5,invasion.genes.tolerance=0.11",
+            "sex_neutral:sex.enabled=true",
+            "sex_package:sex.enabled=true,invasion.genes.size=1.8,invasion.genes.aggression=0.8",
+        ],
+        "analyses": ["niche"],
+        # Invaders that differ from the resident-rule hunter in one gene are compared with it directly.
+        "invasion_args": ["--compare", "tag_attackall=tag_hunter", "--compare", "tag_nevercheat=tag_hunter",
+                          "--compare", "tag_alwayscheat=tag_hunter", "--compare", "open_restrained=open_hunter"],
+    },
 }
 
 # ----------------------------------------------------------------------------------------------- sensitivity
@@ -358,7 +396,8 @@ def main() -> int:
             run([sys.executable, str(REPO_ROOT / "analysis" / f"{analysis}.py"), str(out)], out / f"{analysis}.txt")
             written.append(f"{analysis}.txt")
         if any("invasion.enabled=true" in x for x in exp["sets"]):
-            run([sys.executable, str(REPO_ROOT / "analysis" / "invasion.py"), str(out)], out / "invasion.txt")
+            run([sys.executable, str(REPO_ROOT / "analysis" / "invasion.py"), str(out)] + exp.get("invasion_args", []),
+                out / "invasion.txt")
             written.append("invasion.txt")
         if "sensitivity_world" in exp:
             run([sys.executable, str(REPO_ROOT / "analysis" / "sensitivity.py"), str(out),
