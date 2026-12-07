@@ -83,7 +83,7 @@ python experiments/scripts/run_experiments.py
 | S2 sensitivity | H4 | `full.json` | as S1, plus predation damage, kill value and the two size exponents (13 parameters) |
 | S3 sensitivity | H4 | `full.json` + diet, energy-conserving kills, generalist founders | as S1, plus predation damage, size exponents and diet shape (13 parameters) |
 
-Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism), for E4 `gamemap.txt` / `gamemap.json` / `gamemap.svg` ([analysis/gamemap.py](analysis/gamemap.py): which food-fight game appears under each food rate × clumping condition, with P(hold), realised population density, and P − S pooled over every row and column), and for E7 and E8 `species.txt` / `species.json` ([analysis/species.py](analysis/species.py): how many species coexist and for how long, evolved tolerance and hunger, the share of attacks on recognised kin, and how much of the variation in size, aggression and diet is explained by species), and for E3, E4 and S1 `attrition.txt` / `attrition.json` / `attrition_*.svg` ([analysis/attrition.py](analysis/attrition.py): the physical food fights read as a war of attrition, see below). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain). If Windows Smart App Control blocks a freshly built Release Runner ("An Application Control policy has blocked this file"), add `--configuration Debug` to `run_experiments.py` or `run_batch.py`: slower, but the output is identical.
+Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism), for E4 `gamemap.txt` / `gamemap.json` / `gamemap.svg` ([analysis/gamemap.py](analysis/gamemap.py): which food-fight game appears under each food rate × clumping condition, with P(hold), realised population density, and P − S pooled over every row and column), and for E7 and E8 `species.txt` / `species.json` ([analysis/species.py](analysis/species.py): how many species coexist and for how long, evolved tolerance and hunger, the share of attacks on recognised kin, and how much of the variation in size, aggression and diet is explained by species), and for E3, E4 and S1 `attrition.txt` / `attrition.json` / `attrition_*.svg` ([analysis/attrition.py](analysis/attrition.py): the physical food fights read as a war of attrition, see below) and `cycles.txt` / `cycles.json` / `cycles.svg` ([analysis/cycles.py](analysis/cycles.py): whether the four fight strategies form a rock-paper-scissors cycle, see below). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain). If Windows Smart App Control blocks a freshly built Release Runner ("An Application Control policy has blocked this file"), add `--configuration Debug` to `run_experiments.py` or `run_batch.py`: slower, but the output is identical.
 
 ## Sensitivity analysis
 
@@ -142,6 +142,23 @@ Figures:
 - `attrition_conventions.svg`: every run's convention, and convention strength against dissipation.
 
 `--reference` picks the condition shown in the single-condition panels. By default that is one named `baseline`, else the batch's default condition from `batch.json`.
+
+## Analysis: is there a rock-paper-scissors cycle?
+
+[analysis/cycles.py](analysis/cycles.py) checks whether the Hawk / Dove / Bourgeois / anti-Bourgeois game from egta.py is intransitive: does one type beat a second, the second a third, and the third the first, so that the population cycles instead of settling? It uses the same runs, typing and payoff cells as egta.py (standard library only):
+
+```
+python analysis/cycles.py results/final/S1_sensitivity_physical
+```
+
+For each condition it reports:
+
+- **Invasion advantages.** adv(i, j) = E(i, j) − E(j, j): how much better a rare type i does in a population of j than the residents. Computed per run as a paired difference, then mean ± 95% CI over seeds. Replicator dynamics depend only on these differences.
+- **Pairs.** Each pair of types is classified as one dominating the other, coexisting (each invades the other) or bistable (neither invades: whichever is common wins), with bootstrap support over resampled seeds.
+- **Cycles.** Cyclic dominance is a directed loop of "dominates" among 3 or 4 types, with its bootstrap support. For a 3-type loop, the sign of the determinant says whether the replicator dynamics spiral in to a stable mix or out to the edges (Zeeman 1980). Also reported: the best-response path, and where the replicator dynamics of the full game end from 20 random starts (and whether any keep oscillating).
+- **Observed rotation.** For every triple of types, how fast the composition of the living population (rebuilt from `births.csv` and `deaths.csv` every 50 ticks) turns around its mean, in turns per 1000 ticks. Noise and drift give 0 on average; a real cycle gives a consistent sign. A simulated rock-paper-scissors population with similar turnover rotates at about 0.1 (weak selection) to 0.3 (strong selection).
+
+The figure `cycles.svg` shows who beats whom in the reference condition, and the outcome of every pair in every condition. `--reference` works as in attrition.py.
 
 ## Neighbour lookups
 

@@ -405,6 +405,31 @@ Paper structure (recommended by the course): Introduction, Related Work, Backgro
     - `attrition_hazard.svg`: hazard by round, observed vs memoryless.
     - `attrition_conventions.svg`: every run's convention, and convention strength vs dissipation.
   - E3 is not stored on this machine. S1's baseline is E3's "physical" condition, and E4's default cell is E3's "full". `run_experiments.py` now runs attrition.py on E3, E4 and S1.
+- **Cyclic dominance check (2026-12-06; `analysis/cycles.py` on the stored S1 batch and on E4; same runs, typing and payoff cells as egta.py; no new runs, no earlier result changes).** Answers the "rock-paper-scissors cycles" part of the research question for the four food-fight types (Hawk, Dove, Bourgeois, anti-Bourgeois).
+  - Method:
+    - Invasion advantage adv(i, j) = E(i, j) - E(j, j), per run as a paired difference, mean with 95% CI over seeds.
+    - Each pair is classified as dominance, coexistence (mutual invasion) or bistable (neither invades).
+    - A cycle is a directed loop of dominance among 3 or 4 types, with bootstrap support over seeds (1000 resamples).
+    - Also: best-response paths, and the replicator dynamics of the full game from 20 random starts.
+    - Observed rotation: the composition of the living population, rebuilt from births.csv and deaths.csv every 50 ticks, and how fast it turns around its mean for every triple of types.
+  - *No rock-paper-scissors anywhere.*
+    - 0/19 S1 conditions and 0/9 E4 environments have cyclic dominance, and no cycle appears in any bootstrap resample.
+    - No replicator run oscillates.
+    - Observed rotation is at most 0.013 turns per 1000 ticks, with no consistent direction: the 95% CI excludes 0 in 10 of 112 condition x triple tests, against about 6 expected by chance.
+    - For comparison, a simulated rock-paper-scissors population with similar turnover rotates at 0.1 (weak selection) to 0.3 (strong selection) turns per 1000 ticks. The test is sensitive enough.
+  - *Why a cycle cannot form: two relations that hold everywhere (clear in 28/28 conditions).*
+    - Both conventions dominate Dove. Dove dominates no type in any condition (against Hawk it loses or coexists), so it cannot be part of a loop.
+    - Bourgeois and anti-Bourgeois are bistable: each beats the other only when it is common. So neither dominates the other, and the only remaining loop (Hawk, Bourgeois, anti-Bourgeois) cannot close.
+    - These two facts rule out every 3- and 4-type loop, whatever happens in the Hawk pairs. The Hawk pairs are noisy: only 8 of 56 Hawk-vs-convention relations are clear.
+    - The Hawk-vs-Dove relation itself matches the game-type map: Hawk dominates (prisoner's dilemma-like) in 16/19 S1 conditions, while in E4 the two mostly coexist (Hawk-Dove-like, 6/9).
+  - *The structure is Maynard Smith's Hawk-Dove-Bourgeois game, with both conventions.* That textbook game also has no cycle: Bourgeois beats Hawk and Dove, anti-Bourgeois likewise, and the two conventions are bistable. `tests/analysis/test_cycles.py` checks that the script reads it that way.
+  - *Alternative end states.*
+    - In 18/28 conditions, the replicator dynamics end in one of two states depending on the start: one dominated by Bourgeois, one by anti-Bourgeois (sometimes mixed with Hawk).
+    - This is the bistability behind the per-run conventions in the attrition analysis (15 Bourgeois / 14 anti-Bourgeois runs at the S1 baseline). The population settles into one convention; it does not cycle between them.
+  - Limits:
+    - The four types are thresholds on continuous hold rules (P(hold) at an even fight above or below 0.5 in each role). A cycle inside one type, or in other traits, would not show here.
+    - Spatial cycles (different strategies chasing each other across the arena) are not tested.
+  - Figure for the presentation: `cycles.svg` (who beats whom at the baseline, and the outcome of every pair in every condition).
 - **E7 species (2026-12-02; 30 seeds per condition, 20,000 ticks, `species.json`, `results/final/E7_species/`; an addition, no earlier result changes).** Run with `run_experiments.py E7 --configuration Debug` because Windows Smart App Control blocks the freshly built Release Runner DLL on this machine; the Debug build gives identical output (checked CSV by CSV against a stored Release run, and the species-off control reproduces the S2 baseline on all 30 seeds). Conditions: species off (control), species on (4 founder species), strict (hunger fixed at 0: kin are never hunted), one founder species, and the diet world (energy-conserving kills, generalist founders) with species off and on. Values are means with 95% CIs.
   - *Species rarely coexist: competitive exclusion.* From 4 founder species, 13/30 runs end with 2+ species (final count 1.5 ± 0.2); in 19/30 the population is down to one species, on average by tick 12,700. Strict recognition does not change this (15/30 end with 2+). In the diet world exclusion is stronger (6/30 end with 2+). One founder species never splits into separate tag clusters.
   - *Recognition is used, and a starvation override evolves.* Tolerance rises from 0.05 to about 0.11 and hunger from 0 to 0.17 ± 0.03. With species on, 11.5% ± 2.5% of attacks target recognised kin (5% of kills). Attacks halve (39,000 to 23,000 per run), the predated share of deaths falls from 35% to 24%, and the population is larger (176 ± 7 against 159 ± 8), while mean aggression is higher (0.155 against 0.108): hunters stay aggressive but aim it at other species. In the one-species run, tags drift apart within one connected cluster, and 74% of attacks still land outside the hunter's tolerance, so "kin" becomes a moving tag neighbourhood rather than a species.
