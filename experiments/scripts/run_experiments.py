@@ -50,6 +50,9 @@ For each experiment it writes, under <out>/<experiment>/:
   gamemap.txt, gamemap.json and gamemap.svg for E4 (analysis/gamemap.py: which game appears under each food rate x
     clumping condition, with escalation and realised density),
   species.txt and species.json for E7 and E8 (analysis/species.py: coexistence, recognition, species differentiation),
+  attrition.txt, attrition.json and attrition_*.svg for E3, E4 and S1 (analysis/attrition.py: the physical food fights
+    as a war of attrition: persistence against V/(V+c), memoryless quitting, rent dissipation, ownership conventions,
+    assessment),
   sensitivity.txt, sensitivity.json and sensitivity_*.svg for S1-S3 (analysis/sensitivity.py).
 
 If Windows Smart App Control blocks a freshly built Release Runner, add --configuration Debug (slower, same results).
@@ -131,6 +134,7 @@ EXPERIMENTS: dict[str, dict] = {
             "size:aggression.enabled=false",
             "full:",
         ],
+        "analyses": ["egta", "niche", "attrition"],
     },
     "E4": {
         "name": "E4_environment",
@@ -139,7 +143,7 @@ EXPERIMENTS: dict[str, dict] = {
         "sweeps": ["food.spawnRate=1.5,3,4.5", "food.patchCount=0,8,32"],
         "variants": [],
         # gamemap.py reads egta.json, so it must come after egta.
-        "analyses": ["egta", "niche", "gamemap"],
+        "analyses": ["egta", "niche", "gamemap", "attrition"],
     },
     "E5": {
         "name": "E5_diet",
@@ -261,7 +265,8 @@ EXPERIMENTS.update({
         "sets": ["aggression.enabled=false", "size.enabled=false"],
         "sweeps": [],
         "variants": sensitivity_variants(SENS_COMMON),
-        "analyses": ["egta"],
+        # S1 changes the food value and the fight damage, the war of attrition's V and c.
+        "analyses": ["egta", "attrition"],
         "sensitivity_world": "physical",
     },
     "S2": {

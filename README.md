@@ -83,7 +83,7 @@ python experiments/scripts/run_experiments.py
 | S2 sensitivity | H4 | `full.json` | as S1, plus predation damage, kill value and the two size exponents (13 parameters) |
 | S3 sensitivity | H4 | `full.json` + diet, energy-conserving kills, generalist founders | as S1, plus predation damage, size exponents and diet shape (13 parameters) |
 
-Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism), for E4 `gamemap.txt` / `gamemap.json` / `gamemap.svg` ([analysis/gamemap.py](analysis/gamemap.py): which food-fight game appears under each food rate × clumping condition, with P(hold), realised population density, and P − S pooled over every row and column), and for E7 and E8 `species.txt` / `species.json` ([analysis/species.py](analysis/species.py): how many species coexist and for how long, evolved tolerance and hunger, the share of attacks on recognised kin, and how much of the variation in size, aggression and diet is explained by species). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain). If Windows Smart App Control blocks a freshly built Release Runner ("An Application Control policy has blocked this file"), add `--configuration Debug` to `run_experiments.py` or `run_batch.py`: slower, but the output is identical.
+Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism), for E4 `gamemap.txt` / `gamemap.json` / `gamemap.svg` ([analysis/gamemap.py](analysis/gamemap.py): which food-fight game appears under each food rate × clumping condition, with P(hold), realised population density, and P − S pooled over every row and column), and for E7 and E8 `species.txt` / `species.json` ([analysis/species.py](analysis/species.py): how many species coexist and for how long, evolved tolerance and hunger, the share of attacks on recognised kin, and how much of the variation in size, aggression and diet is explained by species), and for E3, E4 and S1 `attrition.txt` / `attrition.json` / `attrition_*.svg` ([analysis/attrition.py](analysis/attrition.py): the physical food fights read as a war of attrition, see below). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain). If Windows Smart App Control blocks a freshly built Release Runner ("An Application Control policy has blocked this file"), add `--configuration Debug` to `run_experiments.py` or `run_batch.py`: slower, but the output is identical.
 
 ## Sensitivity analysis
 
@@ -113,6 +113,35 @@ python analysis/egta.py results/egta_default
 ```
 
 Every organism is typed from its genome (`births.csv`): in physical mode as Hawk, Dove, Bourgeois (holds only as owner) or anti-Bourgeois (holds only as intruder), from P(hold) in an even fight; in matrix mode as Hawk or Dove. For each condition it prints the payoff and death-probability matrix between types (mean over seeds with 95% CI), classifies the Hawk/Dove sub-game by payoff ordering (Hawk-Dove, prisoner's dilemma, stag hunt, harmony, deadlock, flagged when CIs make it ambiguous), lists pure ESS and the replicator-dynamics end state of the full type game next to the type frequencies that actually evolved, and gives an attacker × defender bimatrix for predation. Results also go to `egta.json`. On the matrix-mode validation config it recovers T = 20, R = 10, S = 0, P = -5, Hawk-Dove, equilibrium 0.667.
+
+## Analysis: fights as a war of attrition
+
+A physical food fight is a war of attrition: each round both fighters hold or leave, and while both hold each takes damage. [analysis/attrition.py](analysis/attrition.py) checks the war of attrition's textbook predictions against the logged fights (contest log needed, as for egta.py; standard library only):
+
+```
+python analysis/attrition.py results/final/S1_sensitivity_physical
+```
+
+For each condition (mean ± 95% CI over seeds) it reports:
+
+- **Persistence.** The evolved P(hold) at an even fight against the ESS p* = V/(V+c), where V is the food value and c the damage per round. It also gives the extra cost per round k that the organisms behave as if they pay (V(1−p)/p − c), the realised cost per round (damage plus deaths), and one k fitted to every condition when the batch varies V or c.
+- **No sunk costs.** The ESS is memoryless, so its quit rate is constant. The script compares the hazard that a decision ends the fight in round k (fights ended by a death are censored) with the hazard the fighters' own evolved rules predict with their duration weight set to 0. A falling population hazard counts as a sunk-cost effect only if it falls faster than that, because persistent pairs are the ones still fighting late.
+- **Rent dissipation.** R = (value − net gain of both fighters) / value, split into food left unclaimed, damage and deaths. The symmetric ESS predicts R = 1.
+- **Ownership conventions.** Each run is classified Bourgeois (owners win > 60% of decided fights), anti-Bourgeois (< 40%) or none. A mean over runs would average the two conventions away. Convention strength is then correlated with what fights cost.
+- **Assessment.** A Taylor & Elwood regression of fight length on the winner's and loser's energy, the share won by the fighter with more energy, and the evolved own- and opponent-energy weights.
+
+Two self-checks should read about 0 and 1:
+
+- the damage left in fights with no exchange (tests the metabolism formula);
+- observed/expected endings under the fighters' full rules (tests the hold rule and the energy path).
+
+Figures:
+
+- `attrition_persistence.svg`: P(hold) against V/c with the ESS curves (only when the batch varies V or c).
+- `attrition_hazard.svg`: hazard by round, observed against memoryless.
+- `attrition_conventions.svg`: every run's convention, and convention strength against dissipation.
+
+`--reference` picks the condition shown in the single-condition panels. By default that is one named `baseline`, else the batch's default condition from `batch.json`.
 
 ## Neighbour lookups
 

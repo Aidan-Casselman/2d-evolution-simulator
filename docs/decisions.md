@@ -354,6 +354,57 @@ Paper structure (recommended by the course): Introduction, Related Work, Backgro
   - *Mechanism (interpretation, not tested):* in large patches, Hawk-Hawk fights are costly (P falls to -2.3 to -4.6 against 0.2 to 1.0 on uniform food), so backing down against a fighter beats escalating, which is the Hawk-Dove condition C > V. Plausible reasons are crowding (more interruptions and predation around a patch) and that a lost item can be replaced by another one nearby, lowering the value of any single item relative to the cost of fighting for it.
   - *Density is an outcome, not a setting:* the population grows until food runs short, so realised density (20-74 organisms per 1000 x 1000) follows the food supply and the layout (patchy food supports fewer organisms: 80-206 against 123-294 uniform). It cannot be varied independently of scarcity in this model; the map reports it per condition.
   - *Attack game:* anti-coordination in most cells (pure equilibria Press/Flee and Quit/FightBack); with 8 patches at rates 3 and 4.5 only Press/Flee remains.
+- **War of attrition analysis of the physical food fights (2026-12-06; `analysis/attrition.py` on the stored S1 batch and on E4; second half of each run; no new runs, no earlier result changes).**
+  - Data:
+    - S1: physical fights only, 19 conditions, including food value V and fight damage c at x0.5 and x2.
+    - E4: full model, 9 environments.
+    - 30 seeds per condition.
+  - Every round of a fight, both fighters hold or leave; while both hold, each takes damage (c = 2 between equal fighters). That makes it a war of attrition. Values below are means with 95% CIs.
+  - The script's two self-checks pass everywhere: the fighters' own evolved rules reproduce the logged fight endings (observed/expected 0.996-1.003), and no damage is left over in fights without an exchange.
+  - *Persistence follows the war of attrition, plus a fixed extra cost per round.*
+    - The symmetric ESS holds each round with p* = V/(V+c) = 0.909. Evolved P(hold) at the S1 baseline is lower: 0.791 ± 0.023.
+    - It responds to V and c in the direction theory predicts: V x0.5 0.636, V x2 0.886, c x0.5 0.843, c x2 0.739.
+    - One extra cost per round, k = 3.56 energy, fitted to all 19 S1 conditions, predicts P(hold) = V/(V+c+k) with RMSE 0.019. The damage-only formula V/(V+c) gives RMSE 0.130.
+    - The damage-only formula depends on V/c alone, so it cannot explain why halving V lowers persistence more than doubling c (0.636 vs 0.739). The extra cost explains it.
+    - The realised energy cost per round (damage plus deaths) is only 0.4-0.7 above c: 2.56 at the baseline. So k is mostly not energy.
+    - Candidates for k:
+      - time spent fighting is time not spent foraging;
+      - a death costs future offspring, not just the energy lost;
+      - mutation pulls P(hold) toward 0.5: the implied k is 2.7 / 3.3 / 4.4 at mutation x0.5 / x1 / x2.
+    - In the full model (E4), persistence is lower still: P(hold) 0.60-0.73, implied k 5.5-11.3.
+  - *No sunk costs: quitting is memoryless.*
+    - Fights are short: 2.4 rounds at the baseline, against 5.8 at the ESS.
+    - The chance that a round ends the fight falls from 0.56 in round 1 to 0.09 in rounds 10+, so it is not constant. But the fighters' own rules with the duration weight set to 0 predict the same fall through round 9 (observed/expected 1.01 ± 0.03 overall). The pairs still fighting late are the persistent ones; nobody becomes more persistent because of time already invested.
+    - The evolved duration weight is -0.03 ± 0.39. Only fights that reach round 10 (6% of fight-rounds) last longer than memoryless rules predict (0.09 vs 0.13), because the fighters left in them tend to carry positive duration weights.
+    - E4: memoryless in 9/9 environments.
+    - S1: memoryless in 12/19 conditions, and the departures are within 4%:
+      - six slightly give up as fights drag on (O/E 1.013-1.031, duration weights -0.17 to -0.44);
+      - food value x2 shows slight sunk-cost persistence (0.963 ± 0.034, duration weight +0.34 ± 0.27).
+  - *Fights dissipate about half the food's value, not all of it.*
+    - At the baseline R = 0.46 ± 0.05: food left unclaimed 0.07, damage 0.23, deaths 0.17. Someone dies in 13% of fights.
+    - R ranges 0.35-0.63 across S1 and 0.53-0.62 in E4.
+    - The symmetric ESS with damage as the only cost would use up all of it (R = 1). Organisms quit before damage alone would cost the whole food item, which is consistent with the extra cost k.
+  - *Ownership conventions form, and which one is an accident of history.*
+    - At the S1 baseline:
+      - 15/30 runs are Bourgeois (owners win more than 60% of decided fights, up to 97%);
+      - 14/30 are anti-Bourgeois (intruders win more than 60%, up to 91%);
+      - 1 has no convention.
+    - The mean owner share (0.505 ± 0.103) and the mean owner weight (0.06 ± 0.61) hide this completely.
+    - Who got there first says nothing about fighting ability: the owner has more energy in 50.2% of fights. So both conventions are ESSs and each population settles on one (Maynard Smith & Parker 1976).
+    - In nature the anti-Bourgeois convention is rare: displaced owners would become intruders again and again (Maynard Smith's infinite regress). Here every fight is over one item that is eaten at once, so nothing stops it.
+    - Totals: 242 Bourgeois / 192 anti-Bourgeois / 136 none over all 570 S1 runs; 95 / 109 / 66 of 270 in E4.
+    - Stronger conventions make fights cheaper. Within each condition, the correlation of convention strength with R across runs is negative in 19/19 S1 conditions (-0.39 to -0.91; baseline -0.81, with fight length -0.71 and deaths -0.75) and in 9/9 E4 environments (-0.19 to -0.77).
+    - This answers the open question from the first physical-mode observation above (seeds where intruders won).
+    - It probably also explains why E6's Bourgeois invaders were neutral on average: in about half the resident populations they meet the opposite convention. Check per seed before claiming it.
+  - *Assessment.*
+    - The fighter with more energy wins 55-68% of decided fights.
+    - Fight length rises with both the winner's and the loser's start energy in 19/19 S1 conditions (standardised betas at the baseline: +0.09 ± 0.01 and +0.12 ± 0.01). That is Taylor & Elwood's self-assessment pattern. Under mutual assessment a strong winner would shorten fights; that never happens.
+    - The evolved rules read both energies, own energy more strongly at the baseline: own-energy weight +0.68 ± 0.26 (positive in 10/19 conditions), opponent-energy weight -0.25 ± 0.33 (negative in 11/19). In E4 the own-energy weight is near 0, and the opponent-energy weight is negative in 5/9 environments.
+  - *Figures for the presentation:*
+    - `attrition_persistence.svg` (S1): P(hold) against V/c with the ESS curves.
+    - `attrition_hazard.svg`: hazard by round, observed vs memoryless.
+    - `attrition_conventions.svg`: every run's convention, and convention strength vs dissipation.
+  - E3 is not stored on this machine. S1's baseline is E3's "physical" condition, and E4's default cell is E3's "full". `run_experiments.py` now runs attrition.py on E3, E4 and S1.
 - **E7 species (2026-12-02; 30 seeds per condition, 20,000 ticks, `species.json`, `results/final/E7_species/`; an addition, no earlier result changes).** Run with `run_experiments.py E7 --configuration Debug` because Windows Smart App Control blocks the freshly built Release Runner DLL on this machine; the Debug build gives identical output (checked CSV by CSV against a stored Release run, and the species-off control reproduces the S2 baseline on all 30 seeds). Conditions: species off (control), species on (4 founder species), strict (hunger fixed at 0: kin are never hunted), one founder species, and the diet world (energy-conserving kills, generalist founders) with species off and on. Values are means with 95% CIs.
   - *Species rarely coexist: competitive exclusion.* From 4 founder species, 13/30 runs end with 2+ species (final count 1.5 ± 0.2); in 19/30 the population is down to one species, on average by tick 12,700. Strict recognition does not change this (15/30 end with 2+). In the diet world exclusion is stronger (6/30 end with 2+). One founder species never splits into separate tag clusters.
   - *Recognition is used, and a starvation override evolves.* Tolerance rises from 0.05 to about 0.11 and hunger from 0 to 0.17 ± 0.03. With species on, 11.5% ± 2.5% of attacks target recognised kin (5% of kills). Attacks halve (39,000 to 23,000 per run), the predated share of deaths falls from 35% to 24%, and the population is larger (176 ± 7 against 159 ± 8), while mean aggression is higher (0.155 against 0.108): hunters stay aggressive but aim it at other species. In the one-species run, tags drift apart within one connected cluster, and 74% of attacks still land outside the hunter's tolerance, so "kin" becomes a moving tag neighbourhood rather than a species.
