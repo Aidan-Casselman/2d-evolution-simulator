@@ -40,6 +40,8 @@ public partial class SimViewer : Node2D
     private int _seed;
 
     private Camera2D _camera = null!;
+    /// <summary>Window size last frame; a resize rescales the zoom so the same part of the world stays in view.</summary>
+    private Vector2 _lastViewportSize;
     private Label _hud = null!;
     private HudGraph _graph = null!;
     private SetupPanel _setup = null!;
@@ -115,6 +117,7 @@ public partial class SimViewer : Node2D
 
         ResetWorld(_seed);
         FitCamera();
+        _lastViewportSize = GetViewportRect().Size;
     }
 
     /// <summary>Folder holding the startup config; the setup panel's dropdown lists every .json in it.</summary>
@@ -234,6 +237,7 @@ public partial class SimViewer : Node2D
         PruneCombatMarks();
         PanWithKeyboard(delta);
         var viewport = GetViewportRect().Size;
+        KeepViewOnResize(viewport);
         _graph.Position = new Vector2(12, viewport.Y - _graph.Size.Y - 12);
         _setup.Size = _setup.GetCombinedMinimumSize();
         _setup.Position = new Vector2(viewport.X - _setup.Size.X - 12, 10);
@@ -642,7 +646,7 @@ public partial class SimViewer : Node2D
             sb.AppendLine();
             sb.AppendLine("Space pause   .  step   +/- speed   R reset   N next seed");
             sb.AppendLine("Click select   Esc deselect   V sensing   P patches   G graph   K combat");
-            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   H hide help   O hide all overlays"
+            sb.AppendLine("Wheel zoom   Right/middle drag or WASD pan   F fit   F11 fullscreen   H hide help   O hide all overlays"
                 + (_config.Species.Enabled ? "   C colour by species/fight" : ""));
             if (ColoringBySpecies)
                 sb.AppendLine("Colour: species tag (similar colour = similar tag; hunters spare tags within their tolerance unless starving)");
@@ -718,6 +722,7 @@ public partial class SimViewer : Node2D
                 ApplyOverlayVisibility();
                 break;
             case Key.F: FitCamera(); break;
+            case Key.F11: ToggleFullscreen(); break;
             case Key.Escape: _selectedId = -1; break;
         }
     }
@@ -760,6 +765,29 @@ public partial class SimViewer : Node2D
         float zoom = Mathf.Clamp(_camera.Zoom.X * factor, 0.1f, 40f);
         _camera.Zoom = new Vector2(zoom, zoom);
         _camera.Position = worldUnderMouse - (mouse - viewport / 2) / zoom;
+    }
+
+    /// <summary>
+    /// The viewport is the real window size (no stretch), so maximizing or going fullscreen shows the
+    /// arena at a higher resolution instead of enlarging a fixed 1600x900 picture. When the window size
+    /// changes, scale the zoom by the same factor so the view keeps covering the same part of the world.
+    /// </summary>
+    private void KeepViewOnResize(Vector2 viewport)
+    {
+        if (viewport == _lastViewportSize || viewport.X < 1 || viewport.Y < 1) return;
+        if (_lastViewportSize.X >= 1 && _lastViewportSize.Y >= 1)
+        {
+            float factor = Math.Min(viewport.X / _lastViewportSize.X, viewport.Y / _lastViewportSize.Y);
+            float zoom = Mathf.Clamp(_camera.Zoom.X * factor, 0.1f, 40f);
+            _camera.Zoom = new Vector2(zoom, zoom);
+        }
+        _lastViewportSize = viewport;
+    }
+
+    private static void ToggleFullscreen()
+    {
+        bool full = DisplayServer.WindowGetMode() is DisplayServer.WindowMode.Fullscreen or DisplayServer.WindowMode.ExclusiveFullscreen;
+        DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
     }
 
     private void FitCamera()
