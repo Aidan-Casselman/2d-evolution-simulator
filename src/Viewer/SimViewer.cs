@@ -313,6 +313,27 @@ public partial class SimViewer : Node2D
 
     // ---------------------------------------------------------------- drawing
 
+    private static readonly Color WallColor = new(0.55f, 0.5f, 0.45f);
+
+    /// <summary>Walls (walls.enabled) as solid bars, with the gaps left open.</summary>
+    private void DrawWalls(SimConfig cfg, float width, float height)
+    {
+        var walls = cfg.Walls;
+        if (!walls.Enabled) return;
+        float half = (float)walls.Thickness / 2;
+        for (int i = 0; i < walls.Count; i++)
+        {
+            float x = (float)Walls.WallX(walls, width, i);
+            float y = 0;
+            for (int j = 0; j <= walls.Gaps; j++)
+            {
+                float end = j < walls.Gaps ? (float)(Walls.GapY(walls, height, j) - walls.GapWidth / 2) : height;
+                if (end > y) DrawRect(new Rect2(x - half, y, 2 * half, end - y), WallColor);
+                if (j < walls.Gaps) y = (float)(Walls.GapY(walls, height, j) + walls.GapWidth / 2);
+            }
+        }
+    }
+
     public override void _Draw()
     {
         var cfg = _world.Config;
@@ -323,6 +344,7 @@ public partial class SimViewer : Node2D
 
         DrawRect(new Rect2(0, 0, width, height), ArenaColor);
         DrawRect(new Rect2(0, 0, width, height), BorderColor, false, 2f);
+        DrawWalls(cfg, width, height);
 
         if (_showPatches)
         {

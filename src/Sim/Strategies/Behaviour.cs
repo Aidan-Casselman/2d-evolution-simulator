@@ -29,7 +29,7 @@ public static class Behaviour
         {
             // Running from an attacker: straight line, ignores everything.
             organism.TargetFoodId = -1;
-            organism.Position = world.Space.Wrap(organism.Position + Vec2.FromAngle(organism.Heading) * step);
+            Walls.MoveTo(world, organism, organism.Position + Vec2.FromAngle(organism.Heading) * step);
             return;
         }
 
@@ -44,7 +44,7 @@ public static class Behaviour
             double distance = delta.Length;
             if (distance > 1e-9)
                 organism.Heading = Math.Atan2(delta.Y, delta.X);
-            organism.Position = world.Space.Wrap(organism.Position + Vec2.FromAngle(organism.Heading) * Math.Min(step, distance));
+            Walls.MoveTo(world, organism, organism.Position + Vec2.FromAngle(organism.Heading) * Math.Min(step, distance));
             return;
         }
 
@@ -80,7 +80,7 @@ public static class Behaviour
             organism.Heading = Math.IEEERemainder(organism.Heading + turn, 2 * Math.PI);
         }
 
-        organism.Position = world.Space.Wrap(organism.Position + Vec2.FromAngle(organism.Heading) * step);
+        Walls.MoveTo(world, organism, organism.Position + Vec2.FromAngle(organism.Heading) * step);
     }
 
     /// <summary>

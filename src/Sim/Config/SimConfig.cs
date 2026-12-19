@@ -27,6 +27,7 @@ public sealed class SimConfig
     public InvasionConfig Invasion { get; set; } = new();
     public SpeciesConfig Species { get; set; } = new();
     public SexConfig Sex { get; set; } = new();
+    public WallsConfig Walls { get; set; } = new();
     public SpatialConfig Spatial { get; set; } = new();
     public LoggingConfig Logging { get; set; } = new();
 
@@ -87,6 +88,18 @@ public sealed class SimConfig
         Check(Eating.DigestTicks >= 0, "eating.digestTicks must be >= 0");
         Check(Contest.FightCost >= 0, "contest.fightCost must be >= 0");
         Check(Logging.Interval >= 1, "logging.interval must be >= 1");
+        Check(Aggression.OneShotSizeRatio == 0 || Size.Enabled, "aggression.oneShotSizeRatio needs size.enabled");
+        Check(Aggression.OneShotSizeRatio >= 0, "aggression.oneShotSizeRatio must be >= 0");
+        Check(Diet.HuntingBonus == 0 || Diet.Enabled, "diet.huntingBonus needs diet.enabled");
+        if (Walls.Enabled)
+        {
+            Check(Walls.Count >= 1, "walls.count must be >= 1");
+            Check(Walls.Gaps >= 0, "walls.gaps must be >= 0");
+            Check(Walls.GapWidth >= 0, "walls.gapWidth must be >= 0");
+            Check(Walls.Thickness > Genes.Speed.Max, "walls.thickness must exceed genes.speed.max, or a fast organism could step over a wall");
+            Check(Walls.Count < 1 || Walls.Thickness < World.Width / Walls.Count, "walls.thickness must be less than the spacing between walls");
+            Check(Walls.Gaps < 1 || Walls.GapWidth < World.Height / Walls.Gaps, "walls.gapWidth must be less than the spacing between gaps");
+        }
         Check(Logging.PatchRadius > 0, "logging.patchRadius must be > 0");
         Check(Logging.SnapshotInterval >= 0, "logging.snapshotInterval must be >= 0 (0 = off)");
         Check(Spatial.CellSize > 0, "spatial.cellSize must be > 0");
@@ -352,6 +365,13 @@ public sealed class PhysicalContestConfig
     public double EnergyStrength { get; set; } = 1;
     /// <summary>Ticks an organism that left a fight ignores food and moves away.</summary>
     public int RetreatTicks { get; set; } = 5;
+    /// <summary>
+    /// Owner advantage (E11): damage dealt by the owner (the fighter that reached the food first) is multiplied by
+    /// this, as if owners know the ground. It makes ownership a real asymmetry in fighting ability (resource-holding
+    /// power, Maynard Smith &amp; Parker 1976) instead of an arbitrary cue. 1 (the default) = no advantage,
+    /// bit-identical to before.
+    /// </summary>
+    public double OwnerDamageFactor { get; set; } = 1;
 }
 
 public sealed class AggressionConfig
@@ -374,6 +394,18 @@ public sealed class AggressionConfig
     public int FleeTicks { get; set; } = 10;
     /// <summary>If true, organisms never hunt their own parent, children or siblings.</summary>
     public bool SpareDirectKin { get; set; } = true;
+    /// <summary>
+    /// Ambush (E10): free hits the attacker lands when an attack starts, before the prey can react (fight back or
+    /// flee). Each is one normal hit (damagePerTick, scaled by energy and size). A prey that drops to 0 energy is
+    /// killed and eaten at once. 0 (the default) = no ambush, bit-identical to before.
+    /// </summary>
+    public double AmbushHits { get; set; } = 0;
+    /// <summary>
+    /// Size-ratio one-shot kill (E10b): when an attack starts and the attacker is at least this many times the
+    /// prey's size, the prey dies at once (a big predator overpowers small prey before it can react). Needs
+    /// size.enabled. 0 (the default) = off, bit-identical to before.
+    /// </summary>
+    public double OneShotSizeRatio { get; set; } = 0;
 }
 
 /// <summary>
@@ -483,6 +515,12 @@ public sealed class DietConfig
 {
     public bool Enabled { get; set; } = false;
     public double Shape { get; set; } = 1;
+    /// <summary>
+    /// Hunting skill from diet (E10b): in attacks (not food fights) an organism with diet d deals damage
+    /// * (1 + huntingBonus * d), as if meat-eaters had claws and teeth. Makes carnivory pay twice: better digestion
+    /// of meat and better at getting it. 0 (the default) = diet only affects digestion, bit-identical to before.
+    /// </summary>
+    public double HuntingBonus { get; set; } = 0;
 }
 
 public enum SpatialIndexKind
@@ -491,6 +529,23 @@ public enum SpatialIndexKind
     Grid,
     /// <summary>Checks everything. Reference implementation.</summary>
     BruteForce,
+}
+
+/// <summary>
+/// Terrain walls (E12; see Rules/Walls.cs). OFF by default, and bit-identical when off. Two walls split the
+/// wrap-around arena into two halves, joined only through the gaps.
+/// </summary>
+public sealed class WallsConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>Number of vertical walls, evenly spaced; 2 makes two halves on the wrap-around arena.</summary>
+    public int Count { get; set; } = 2;
+    /// <summary>Wall width. Must exceed the maximum speed so a single step can't cross a wall.</summary>
+    public double Thickness { get; set; } = 30;
+    /// <summary>Openings ("bridges") per wall, evenly spaced along it. 0 = the halves are sealed off.</summary>
+    public int Gaps { get; set; } = 1;
+    /// <summary>Height of each opening.</summary>
+    public double GapWidth { get; set; } = 100;
 }
 
 public sealed class SpatialConfig

@@ -46,6 +46,14 @@ public sealed class WorldStats
     public long Attacks { get; internal set; }
     /// <summary>Attacks that ended with the attacker killing and eating the defender.</summary>
     public long PredationKills { get; internal set; }
+    /// <summary>Predation kills made by the ambush alone, before the prey could react (subset of PredationKills).</summary>
+    public long AmbushKills { get; internal set; }
+    /// <summary>Predation kills by a size-ratio one-shot (aggression.oneShotSizeRatio; subset of PredationKills).</summary>
+    public long OneShotKills { get; internal set; }
+    /// <summary>Moves from one side of a wall to the other (through a gap). Walls only.</summary>
+    public long WallCrossings { get; internal set; }
+    /// <summary>Moves that ran into a wall and slid or bounced. Walls only.</summary>
+    public long WallBumps { get; internal set; }
     /// <summary>Attacks that ended with the defender killing and eating the attacker.</summary>
     public long DefenderKills { get; internal set; }
     /// <summary>Attacks the defender fled from alive.</summary>

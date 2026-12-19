@@ -13,3 +13,6 @@ results/
 # Python caches (analysis scripts and their tests)
 __pycache__/
 *.pyc
+
+# Presentation drafts (kept locally)
+presentation/

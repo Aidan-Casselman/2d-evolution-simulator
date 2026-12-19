@@ -37,7 +37,10 @@ internal static class FoodSpawner
         var patches = world.FoodPatches;
         if (patches.Count == 0)
         {
-            world.AddFood(RandomPosition(world));
+            var spot = RandomPosition(world);
+            for (int i = 0; i < 20 && Walls.IsSolid(world, spot); i++) spot = RandomPosition(world); // walls only
+            if (Walls.IsSolid(world, spot)) return false;
+            world.AddFood(spot);
             return true;
         }
 
@@ -46,7 +49,12 @@ internal static class FoodSpawner
 
         var rng = world.Rng;
         double sigma = world.Config.Food.PatchSigma;
-        world.AddFood(new Vec2(patch.Position.X + rng.NextGaussian() * sigma, patch.Position.Y + rng.NextGaussian() * sigma));
+        var position = world.Space.Wrap(new Vec2(patch.Position.X + rng.NextGaussian() * sigma, patch.Position.Y + rng.NextGaussian() * sigma));
+        // Walls only: food never grows inside a wall; redraw around the same patch (a patch on a wall feeds both sides).
+        for (int i = 0; i < 20 && Walls.IsSolid(world, position); i++)
+            position = world.Space.Wrap(new Vec2(patch.Position.X + rng.NextGaussian() * sigma, patch.Position.Y + rng.NextGaussian() * sigma));
+        if (Walls.IsSolid(world, position)) return false;
+        world.AddFood(position);
 
         var depletion = world.Config.Food.Depletion;
         if (depletion.Enabled && --patch.Remaining <= 0)

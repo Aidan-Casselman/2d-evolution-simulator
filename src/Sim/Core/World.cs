@@ -28,6 +28,7 @@ public sealed class World
         Config = config;
         Rng = new SimRandom(config.Seed);
         Space = new Torus(config.World.Width, config.World.Height);
+        _wallsOn = config.Walls.Enabled;
         Index = config.Spatial.Index switch
         {
             SpatialIndexKind.Grid => new SpatialHashGrid(this, config.Spatial.CellSize),
@@ -50,6 +51,7 @@ public sealed class World
     }
 
     public SimConfig Config { get; }
+    private readonly bool _wallsOn;
     public SimRandom Rng { get; }
     public Torus Space { get; }
     public INeighbourIndex Index { get; }
@@ -150,6 +152,7 @@ public sealed class World
         foreach (var food in _foodScratch)
         {
             if (food.Fight != null) continue; // reserved for the two organisms fighting over it
+            if (_wallsOn && Walls.Blocked(this, position, food.Position)) continue; // behind a wall
             double d = Space.DistanceSquared(position, food.Position);
             if (d < bestDistSq || (d == bestDistSq && best != null && food.Id < best.Id))
             {
@@ -169,6 +172,7 @@ public sealed class World
         foreach (var other in _organismScratch)
         {
             if (!filter(other)) continue;
+            if (_wallsOn && Walls.Blocked(this, position, other.Position)) continue; // behind a wall
             double d = Space.DistanceSquared(position, other.Position);
             if (d < bestDistSq || (d == bestDistSq && best != null && other.Id < best.Id))
             {
@@ -198,7 +202,7 @@ public sealed class World
             parent == null ? 0 : Math.Max(parent.Generation, mate?.Generation ?? 0) + 1,
             Tick,
             genome,
-            Space.Wrap(position),
+            _wallsOn ? Walls.PlaceOrganism(this, position, parent) : Space.Wrap(position),
             heading,
             energy);
         // Invasion lineage follows the initiating parent (sexual children of mixed pairs count as that parent's).

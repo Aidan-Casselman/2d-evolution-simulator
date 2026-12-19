@@ -37,6 +37,8 @@ internal static class Aggression
             // With size on, reach grows with the two bodies: range * (z_attacker + z_prey) / 2.
             var prey = world.NearestOrganism(attacker.Position, range * BodySize.MaxScale(world), other =>
                 other.Id == preyId && other.Fight == null
+                // An ambush can kill a prey earlier this tick; don't start a second attack on the body.
+                && ((world.Config.Aggression.AmbushHits == 0 && world.Config.Aggression.OneShotSizeRatio == 0) || other.Alive)
                 && (!world.Config.Size.Enabled
                     || world.Space.Distance(attacker.Position, other.Position) <= range * (attacker.Genome.Size + other.Genome.Size) / 2));
             if (prey == null) continue;
@@ -48,7 +50,35 @@ internal static class Aggression
             world.Stats.Attacks++;
             // Only possible when the attacker was starving (see Species.Spares).
             if (Species.Recognises(world, attacker, prey)) world.Stats.AttacksWithinSpecies++;
+            if (world.Config.Aggression.AmbushHits > 0 || world.Config.Aggression.OneShotSizeRatio > 0) Ambush(world, fight);
         }
+    }
+
+    /// <summary>
+    /// The attacker's free hits before the prey can react (aggression.ambushHits). If they kill, the attack ends at
+    /// once with the kill; otherwise the fight goes on normally from the next round.
+    /// </summary>
+    private static void Ambush(World world, Fight fight)
+    {
+        var attacker = fight.Owner;
+        var prey = fight.Intruder;
+        var cfg = world.Config.Aggression;
+        bool oneShot = cfg.OneShotSizeRatio > 0 && attacker.Genome.Size >= cfg.OneShotSizeRatio * prey.Genome.Size;
+        if (oneShot)
+        {
+            prey.TakeDamage(Math.Max(prey.Energy, 0), world.Tick);
+            world.Stats.OneShotKills++;
+        }
+        else
+        {
+            if (cfg.AmbushHits <= 0) return; // one-shot is on but the prey is too big
+            prey.TakeDamage(Hit(world, attacker, prey, attacker.Energy, prey.Energy) * cfg.AmbushHits, world.Tick);
+            if (prey.Energy > 0) return;
+            world.Stats.AmbushKills++;
+        }
+
+        world.Kill(prey, DeathCause.Predated);
+        Finish(world, fight, attacker, attackerFought: true, defenderFought: false);
     }
 
     /// <summary>One round of every attack in progress, in the order they started (deterministic).</summary>
@@ -80,10 +110,8 @@ internal static class Aggression
         if (attackerFights && defenderFights)
         {
             double aEnergy = attacker.Energy, dEnergy = defender.Energy;
-            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, aEnergy, dEnergy)
-                * BodySize.StrengthFactor(world, attacker, defender), world.Tick);
-            attacker.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, dEnergy, aEnergy)
-                * BodySize.StrengthFactor(world, defender, attacker), world.Tick);
+            defender.TakeDamage(Hit(world, attacker, defender, aEnergy, dEnergy), world.Tick);
+            attacker.TakeDamage(Hit(world, defender, attacker, dEnergy, aEnergy), world.Tick);
             fight.Exchanges++;
             world.Stats.FightExchanges++;
 
@@ -99,8 +127,7 @@ internal static class Aggression
         if (attackerFights)
         {
             // The defender turns to run and takes one hit on the way out.
-            defender.TakeDamage(PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, attacker.Energy, defender.Energy)
-                * BodySize.StrengthFactor(world, attacker, defender), world.Tick);
+            defender.TakeDamage(Hit(world, attacker, defender, attacker.Energy, defender.Energy), world.Tick);
             if (defender.Energy <= 0)
             {
                 world.Kill(defender, DeathCause.Predated); // parting hit while fleeing
@@ -161,6 +188,20 @@ internal static class Aggression
             BHold: Behaviour.CombatTendency(defender.Genome),
             AAggression: attacker.Genome.Aggression,
             BAggression: defender.Genome.Aggression));
+    }
+
+    /// <summary>
+    /// One hit in an attack: base damage (scaled by relative energy), times relative size, times the hitter's
+    /// hunting skill from its diet (diet.huntingBonus; skipped entirely at 0 so old runs are unchanged).
+    /// </summary>
+    private static double Hit(World world, Organism from, Organism to, double fromEnergy, double toEnergy)
+    {
+        var cfg = world.Config.Aggression;
+        double damage = PhysicalContests.Damage(cfg.DamagePerTick, cfg.EnergyStrength, fromEnergy, toEnergy)
+            * BodySize.StrengthFactor(world, from, to);
+        double bonus = world.Config.Diet.HuntingBonus;
+        if (bonus != 0 && world.Config.Diet.Enabled) damage *= 1 + bonus * from.Genome.Diet;
+        return damage;
     }
 
     /// <summary>Energy in a killed organism, before the killer's diet efficiency (see KillValueMode).</summary>

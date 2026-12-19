@@ -59,7 +59,11 @@ internal static class PhysicalContests
         {
             var cfg = world.Config.Contest.Physical;
             double aEnergy = a.Energy, bEnergy = b.Energy;
-            b.TakeDamage(Damage(cfg, aEnergy, bEnergy) * BodySize.StrengthFactor(world, a, b), world.Tick);
+            // a is the owner: with contest.physical.ownerDamageFactor != 1 it hits harder (or softer).
+            double ownerFactor = cfg.OwnerDamageFactor;
+            double toB = Damage(cfg, aEnergy, bEnergy) * BodySize.StrengthFactor(world, a, b);
+            if (ownerFactor != 1) toB *= ownerFactor;
+            b.TakeDamage(toB, world.Tick);
             a.TakeDamage(Damage(cfg, bEnergy, aEnergy) * BodySize.StrengthFactor(world, b, a), world.Tick);
             fight.Exchanges++;
             world.Stats.FightExchanges++;

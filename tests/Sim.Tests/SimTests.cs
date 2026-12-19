@@ -510,6 +510,23 @@ public class PhysicalContestTests
         Assert.True(world.Stats.FightExchanges >= 2);
     }
 
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    [InlineData(0.5)]
+    public void OwnerDamageFactorScalesOnlyTheOwnersHits(double factor)
+    {
+        var (world, _, owner, intruder) = Setup(AlwaysHold, AlwaysHold);
+        world.Config.Contest.Physical.OwnerDamageFactor = factor;
+        double ownerBefore = owner.Energy, intruderBefore = intruder.Energy;
+        world.Step(); // one round: both hold, both hit
+
+        // Same metabolism on both sides, so the difference in losses is all damage: 5 * factor vs 5.
+        double ownerLoss = ownerBefore - owner.Energy, intruderLoss = intruderBefore - intruder.Energy;
+        Assert.Equal(5 * factor - 5, intruderLoss - ownerLoss, 6);
+        Assert.Single(world.Fights);
+    }
+
     [Fact]
     public void MatrixModeNeverStartsFights()
     {
@@ -612,6 +629,104 @@ public class PredationTests
         Assert.True(hunter.IsDigesting(world.Tick));
         // Took ~3 hits of 5 and ate 2 x 20: clearly ahead of where it started despite the damage.
         Assert.True(hunter.Energy > 60 + 2 * 20 - 3 * 5 - 2);
+    }
+
+    [Fact]
+    public void AmbushKillsWeakPreyBeforeItCanReact()
+    {
+        var world = new World(Config());
+        world.Config.Aggression.AmbushHits = 3; // 3 x 5 = 15 > 12
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 12, Grazer(AlwaysFight), null);
+
+        world.Step(); // the attack starts, and the ambush kills at once
+
+        Assert.False(prey.Alive);
+        Assert.Equal(DeathCause.Predated, prey.DeathCause);
+        Assert.Equal(1, world.Stats.PredationKills);
+        Assert.Equal(1, world.Stats.AmbushKills);
+        Assert.Null(hunter.Fight);
+        Assert.True(hunter.IsDigesting(world.Tick));
+        Assert.True(hunter.Energy > 60 + 2 * 20 - 1); // no damage taken, ate 2 x 20
+        world.Step(); // the ended fight is cleared and nothing else happens
+        Assert.Empty(world.Fights);
+    }
+
+    [Fact]
+    public void AmbushHurtsStrongPreyAndTheFightGoesOn()
+    {
+        var world = new World(Config());
+        world.Config.Aggression.AmbushHits = 2;
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+        var control = new World(Config());
+        control.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight), null);
+        var controlPrey = control.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+
+        world.Step();
+        control.Step();
+
+        Assert.True(prey.Alive);
+        Assert.NotNull(prey.Fight);
+        Assert.Equal(controlPrey.Energy - 2 * 5, prey.Energy, 6); // exactly the two free hits
+        Assert.Equal(0, world.Stats.AmbushKills);
+        Assert.Equal(60 - hunter.Energy, 60 - control.Organisms.First(o => o.Id == hunter.Id).Energy, 6);
+    }
+
+    [Theory]
+    [InlineData(0.0, 1.0, 5.0)]   // no bonus: one ambush hit of 5
+    [InlineData(1.0, 1.0, 10.0)]  // carnivore with bonus 1 hits twice as hard
+    [InlineData(1.0, 0.5, 7.5)]   // half-carnivore: 1 + 0.5
+    [InlineData(3.0, 0.0, 5.0)]   // a herbivore gets nothing from the bonus
+    public void HuntingBonusScalesAttackDamageWithDiet(double bonus, double diet, double expected)
+    {
+        var config = Config();
+        config.Diet.Enabled = true;
+        config.Diet.HuntingBonus = bonus;
+        config.Aggression.AmbushHits = 1; // one measurable hit the moment the attack starts
+        var world = new World(config);
+        world.AddOrganism(new Vec2(500, 500), 0, 60, new Genome(60, 2, 0.5, 1.0, default, AlwaysFight, Diet: diet), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+        var control = new World(Config());
+        control.AddOrganism(new Vec2(500, 500), 0, 60, Hunter(AlwaysFight), null);
+        var controlPrey = control.AddOrganism(new Vec2(505, 500), 0, 60, Grazer(AlwaysFight), null);
+
+        world.Step();
+        control.Step(); // same metabolism, no ambush: the difference is the hit
+
+        Assert.Equal(expected, controlPrey.Energy - prey.Energy, 6);
+    }
+
+    [Theory]
+    [InlineData(2.0, 1.0, true)]   // twice the prey's size: overpowered at once
+    [InlineData(1.5, 1.0, true)]   // exactly the ratio
+    [InlineData(1.5, 1.2, false)]  // only 1.25 x: an ordinary fight
+    public void BigHunterOneShotsMuchSmallerPrey(double hunterSize, double preySize, bool killed)
+    {
+        var config = Config();
+        config.Size.Enabled = true;
+        config.Aggression.OneShotSizeRatio = 1.5;
+        var world = new World(config);
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, new Genome(60, 2, 0.5, 1.0, default, AlwaysFight, Size: hunterSize), null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 200, new Genome(60, 2, 0.5, 0.0, default, AlwaysFight, Size: preySize), null);
+
+        world.Step();
+
+        Assert.Equal(!killed, prey.Alive);
+        Assert.Equal(killed ? 1 : 0, world.Stats.OneShotKills);
+        if (killed) Assert.True(hunter.IsDigesting(world.Tick));
+        else Assert.NotNull(prey.Fight);
+    }
+
+    [Fact]
+    public void OneShotNeedsSizeAndHuntingBonusNeedsDiet()
+    {
+        var a = Config();
+        a.Aggression.OneShotSizeRatio = 1.5;
+        Assert.Throws<InvalidOperationException>(() => new World(a));
+        var b = Config();
+        b.Diet.HuntingBonus = 1;
+        Assert.Throws<InvalidOperationException>(() => new World(b));
     }
 
     [Fact]
@@ -1660,6 +1775,130 @@ public class SexTests
         config.Sex.MateRange = mateRange;
         config.Sex.MaxTagDistance = maxTagDistance;
         config.Sex.AsexualFallbackTicks = fallback;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+}
+
+public class WallTests
+{
+    // Default arena 2000 x 2000: walls at x = 500 and 1500, 30 thick (solid for 485 < x < 515), one gap at
+    // y = 1000 (open for 950 < y < 1050).
+    private static SimConfig Config(int gaps = 1)
+    {
+        var c = new SimConfig();
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        c.Organism.WanderTurnSigma = 0; // walk straight unless a wall turns you
+        c.Walls.Enabled = true;
+        c.Walls.Gaps = gaps;
+        return c;
+    }
+
+    private static Genome Walker(double speed = 4) => new(60, speed, 0.5, 0);
+
+    [Fact]
+    public void SolidOutsideGapsOpenInside()
+    {
+        var world = new World(Config());
+        Assert.True(Walls.IsSolid(world, new Vec2(500, 200)));
+        Assert.True(Walls.IsSolid(world, new Vec2(1490, 1900)));
+        Assert.False(Walls.IsSolid(world, new Vec2(500, 1000)));  // the gap
+        Assert.False(Walls.IsSolid(world, new Vec2(480, 200)));   // beside the wall
+        Assert.Equal(0, Walls.Side(world, 100));
+        Assert.Equal(1, Walls.Side(world, 1000));
+        Assert.Equal(0, Walls.Side(world, 1900));                 // region 0 wraps round the arena's edge
+    }
+
+    [Fact]
+    public void WalkerBouncesOffAWallAndNeverCrossesIt()
+    {
+        var world = new World(Config());
+        var o = world.AddOrganism(new Vec2(470, 200), 0, 95, Walker(), null); // below the reproduction threshold; heading east, straight at the wall
+        for (int i = 0; i < 300; i++)
+        {
+            world.Step();
+            Assert.False(Walls.IsSolid(world, o.Position));
+            Assert.Equal(0, Walls.Side(world, o.Position.X));
+        }
+        Assert.Equal(0, world.Stats.WallCrossings);
+        Assert.True(world.Stats.WallBumps > 0);
+    }
+
+    [Fact]
+    public void WalkerPassesThroughAGap()
+    {
+        var world = new World(Config());
+        var o = world.AddOrganism(new Vec2(470, 1000), 0, 95, Walker(), null);
+        for (int i = 0; i < 20; i++) world.Step();
+        Assert.Equal(1, Walls.Side(world, o.Position.X));
+        Assert.Equal(1, world.Stats.WallCrossings);
+    }
+
+    [Fact]
+    public void FoodBehindAWallIsInvisibleButVisibleThroughAGap()
+    {
+        var world = new World(Config());
+        world.AddFood(new Vec2(530, 200));
+        world.AddFood(new Vec2(530, 1000));
+        Assert.Null(world.NearestFood(new Vec2(470, 200), 100));
+        Assert.NotNull(world.NearestFood(new Vec2(470, 1000), 100));
+        Assert.True(Walls.Blocked(world, new Vec2(470, 200), new Vec2(530, 200)));
+        Assert.False(Walls.Blocked(world, new Vec2(470, 1000), new Vec2(530, 1010)));
+        Assert.True(Walls.Blocked(world, new Vec2(1990, 200), new Vec2(10, 200)) == false); // no wall at the arena's edge
+    }
+
+    [Fact]
+    public void OrganismsBehindAWallAreInvisible()
+    {
+        var world = new World(Config());
+        var near = world.AddOrganism(new Vec2(530, 200), 0, 50, Walker(), null);
+        Assert.Null(world.NearestOrganism(new Vec2(470, 200), 100, _ => true));
+        Assert.Same(near, world.NearestOrganism(new Vec2(540, 200), 100, _ => true));
+    }
+
+    [Fact]
+    public void NothingSpawnsOrStaysInsideAWallAndSealedHalvesNeverMix()
+    {
+        var config = new SimConfig { Seed = 4 };
+        config.Contest.Mode = ContestMode.Physical;
+        config.Walls.Enabled = true;
+        config.Walls.Gaps = 0;
+        var world = new World(config);
+        for (int t = 0; t < 1500; t++)
+        {
+            world.Step();
+            if (t % 100 != 0) continue;
+            Assert.All(world.Food, f => Assert.False(Walls.IsSolid(world, f.Position)));
+            Assert.All(world.Organisms.Where(o => o.Alive), o => Assert.False(Walls.IsSolid(world, o.Position)));
+        }
+        Assert.True(world.Population > 0);
+        Assert.Equal(0, world.Stats.WallCrossings);
+    }
+
+    [Fact]
+    public void OpenWallsLetPopulationsMixAndStayDeterministic()
+    {
+        static (int, long, long) Run()
+        {
+            var config = new SimConfig { Seed = 6 };
+            config.Walls.Enabled = true;
+            config.Walls.Gaps = 2;
+            var world = new World(config);
+            for (int t = 0; t < 1500; t++) world.Step();
+            return (world.Population, world.Stats.WallCrossings, world.Stats.FoodEaten);
+        }
+        var a = Run();
+        Assert.Equal(a, Run());
+        Assert.True(a.Item2 > 0);
+    }
+
+    [Fact]
+    public void WallThinnerThanTheTopSpeedIsRejected()
+    {
+        var config = new SimConfig();
+        config.Walls.Enabled = true;
+        config.Walls.Thickness = 3; // max speed is 4
         Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }
