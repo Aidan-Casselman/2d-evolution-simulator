@@ -25,6 +25,7 @@ internal static class FoodContests
         {
             if (!eater.Alive || eater.Fight != null || eater.LastFoodActionTick == tick || eater.IsForagingPaused(tick))
                 continue;
+            if (!Diet.EatsPlants(world, eater)) continue;
 
             // Must have enveloped the food (see EatingConfig.EnvelopFraction), not just touched it.
             // A bigger body envelops from further away (BodySize.EatDistance).
@@ -58,9 +59,11 @@ internal static class FoodContests
 
             if (rival == null)
             {
-                eater.Energy += Diet.PlantGain(world, eater, config.Food.Value);
+                double gain = Diet.PlantGain(world, eater, config.Food.Value);
+                eater.Energy += gain;
                 Sex.CapEnergy(world, eater);
-                StartDigesting(world, eater);
+                DietStats.RecordPlantMeal(world, eater, gain);
+                StartDigesting(world, eater, config.Food.Value, meat: false);
                 continue;
             }
 
@@ -116,6 +119,7 @@ internal static class FoodContests
         stats.FoodContests++;
         patch.FoodContests++;
 
+        double aAte = Math.Max(aPayoff, 0), bAte = Math.Max(bPayoff, 0);
         // With diet on, food gains are scaled by each organism's plant efficiency (losses are not).
         if (aPayoff > 0) aPayoff = Diet.PlantGain(world, a, aPayoff);
         if (bPayoff > 0) bPayoff = Diet.PlantGain(world, b, bPayoff);
@@ -125,8 +129,8 @@ internal static class FoodContests
         Sex.CapEnergy(world, b);
         if (aPayoff < 0) a.MarkDamaged(-aPayoff, world.Tick); // lost a Hawk-Hawk fight
         if (bPayoff < 0) b.MarkDamaged(-bPayoff, world.Tick);
-        if (aPayoff > 0) StartDigesting(world, a);
-        if (bPayoff > 0) StartDigesting(world, b);
+        if (aPayoff > 0) { DietStats.RecordPlantMeal(world, a, aPayoff); StartDigesting(world, a, aAte, meat: false); }
+        if (bPayoff > 0) { DietStats.RecordPlantMeal(world, b, bPayoff); StartDigesting(world, b, bAte, meat: false); }
         bool aDied = a.Energy <= 0;
         bool bDied = b.Energy <= 0;
         if (aDied) world.Kill(a, DeathCause.FoodFight);
@@ -138,7 +142,16 @@ internal static class FoodContests
             aHawk, bHawk, winnerId, aPayoff, bPayoff, aDied, bDied));
     }
 
-    /// <summary>Only organisms that actually got food digest; a contest loser can eat again straight away.</summary>
-    internal static void StartDigesting(World world, Organism organism) =>
-        organism.DigestEndTick = world.Tick + world.Config.Eating.DigestTicks;
+    /// <summary>
+    /// Only organisms that actually got food digest; a contest loser can eat again straight away. The pause is
+    /// digestTicks, plus (plant|meat)TicksPerEnergy x the energy eaten / body size, whatever the eater could digest of it.
+    /// </summary>
+    internal static void StartDigesting(World world, Organism organism, double eaten, bool meat)
+    {
+        var cfg = world.Config.Eating;
+        double perEnergy = meat ? cfg.MeatTicksPerEnergy : cfg.PlantTicksPerEnergy;
+        int extra = perEnergy == 0 ? 0 : (int)Math.Round(perEnergy * eaten / BodySize.Of(world, organism));
+        organism.DigestEndTick = world.Tick + cfg.DigestTicks + extra;
+        organism.LastMealWasMeat = meat;
+    }
 }

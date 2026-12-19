@@ -41,11 +41,15 @@ public sealed class World
         for (int i = 0; i < config.Food.InitialFood; i++)
             FoodSpawner.TrySpawnOne(this);
 
+        int secondFounders = (int)Math.Round(config.Founders.Fraction * config.Organism.InitialPopulation);
         for (int i = 0; i < config.Organism.InitialPopulation; i++)
         {
             var genome = Genome.CreateInitial(config, Rng);
+            bool second = i < secondFounders;
+            if (second) genome = Invasion.WithOverrides(genome, config.Founders.Genes);
             var position = new Vec2(Rng.Range(0, Space.Width), Rng.Range(0, Space.Height));
-            AddOrganism(position, Rng.NextAngle(), config.Organism.StartEnergy, genome, parent: null);
+            var founder = AddOrganism(position, Rng.NextAngle(), config.Organism.StartEnergy, genome, parent: null);
+            if (second) founder.Lineage = Invasion.InvaderLineage;
         }
         Index.Rebuild();
     }
@@ -79,6 +83,19 @@ public sealed class World
 
     internal double FoodSpawnAccumulator;
 
+    /// <summary>
+    /// All energy in the arena: uneaten plants, the organisms' reserves and bodies, and the wounds of attacks still
+    /// going on (the hunter eats those too if it wins). With KillValueMode.Body this can only rise when plants grow
+    /// (or an invasion test adds organisms); see the energy ledger test.
+    /// </summary>
+    public double TotalEnergy()
+    {
+        double total = _food.Count * Config.Food.Value;
+        foreach (var o in _organisms)
+            total += Math.Max(o.Energy, 0) + o.BodyEnergy + (o.Fight is { Kind: FightKind.Attack } ? o.Wounds : 0);
+        return total;
+    }
+
     /// <summary>Advance the simulation by one fixed tick.</summary>
     public void Step()
     {
@@ -99,6 +116,7 @@ public sealed class World
         {
             Behaviour.Move(this, organism);
             Metabolism.Apply(this, organism);
+            DietStats.RecordTick(this, organism);
         }
 
         Index.Rebuild();
@@ -194,7 +212,7 @@ public sealed class World
     }
 
     internal Organism AddOrganism(Vec2 position, double heading, double energy, Genome genome, Organism? parent,
-                                  Organism? mate = null)
+                                  Organism? mate = null, double? bodyEnergy = null)
     {
         var organism = new Organism(
             _nextOrganismId++,
@@ -205,6 +223,7 @@ public sealed class World
             _wallsOn ? Walls.PlaceOrganism(this, position, parent) : Space.Wrap(position),
             heading,
             energy);
+        organism.BodyEnergy = bodyEnergy ?? BodySize.ReproductionCost(this, organism);
         // Invasion lineage follows the initiating parent (sexual children of mixed pairs count as that parent's).
         if (parent != null) organism.Lineage = parent.Lineage;
         if (mate != null)
@@ -231,6 +250,7 @@ public sealed class World
         organism.Alive = false;
         organism.DeathCause = cause;
         _aliveCount--;
+        DietStats.RecordDeath(this, organism, cause);
         _deaths.Add(new DeathRecord(Tick, organism.Id, organism.Position, cause, organism.Age, organism.ChildCount));
 
         var patch = PatchCountersAt(organism.Position);

@@ -65,6 +65,9 @@ public sealed class WorldStats
     /// <summary>Predation kills of the attacker's own species (species toggle).</summary>
     public long WithinSpeciesKills { get; internal set; }
 
+    /// <summary>What herbivores (diet below 0.2), mixed eaters and carnivores (above 0.8) did; see Rules/DietStats.</summary>
+    public IReadOnlyList<DietGroupCounters> DietGroups { get; } = new DietGroupCounters[] { new(), new(), new() };
+
     /// <summary>
     /// Same counters split by food patch (index matches World.FoodPatches; a patch keeps its index when it
     /// respawns elsewhere). Attributed to active patches only, by their current position. See logging.patchRadius.
@@ -72,6 +75,28 @@ public sealed class WorldStats
     public IReadOnlyList<PatchCounters> Patches { get; }
     /// <summary>Events farther than logging.patchRadius from every active patch.</summary>
     public PatchCounters Outside { get; } = new();
+}
+
+/// <summary>Totals over the second half of the run for one diet group (diet toggle; bookkeeping only).</summary>
+public sealed class DietGroupCounters
+{
+    public long OrganismTicks { get; internal set; }
+    /// <summary>Ticks spent eating / digesting plants, digesting meat, and chasing or fighting prey.</summary>
+    public long PlantEatingTicks { get; internal set; }
+    public long MeatDigestingTicks { get; internal set; }
+    public long HuntingTicks { get; internal set; }
+    public long PlantMeals { get; internal set; }
+    /// <summary>Energy gained after digestion.</summary>
+    public double PlantEnergy { get; internal set; }
+    public double MeatEnergy { get; internal set; }
+    public long Attacks { get; internal set; }
+    /// <summary>Kills made as the attacker, by the prey's diet group (herbivore, mixed, carnivore).</summary>
+    public long[] KillsByPreyGroup { get; } = new long[3];
+    /// <summary>Killed by the prey it attacked.</summary>
+    public long HuntingDeaths { get; internal set; }
+    public long PredatedDeaths { get; internal set; }
+    public long StarvationDeaths { get; internal set; }
+    public long FoodFightDeaths { get; internal set; }
 }
 
 /// <summary>Cumulative counters for one region of the arena, attributed by event position.</summary>

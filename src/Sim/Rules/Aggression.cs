@@ -47,7 +47,10 @@ internal static class Aggression
             attacker.Fight = fight;
             prey.Fight = fight;
             world.FightList.Add(fight);
+            attacker.Wounds = 0;
+            prey.Wounds = 0;
             world.Stats.Attacks++;
+            DietStats.RecordAttack(world, attacker);
             // Only possible when the attacker was starving (see Species.Spares).
             if (Species.Recognises(world, attacker, prey)) world.Stats.AttacksWithinSpecies++;
             if (world.Config.Aggression.AmbushHits > 0 || world.Config.Aggression.OneShotSizeRatio > 0) Ambush(world, fight);
@@ -155,9 +158,13 @@ internal static class Aggression
         if (killer != null)
         {
             // How much meat the kill is worth (aggression.killValue); how much of it the killer can use depends on its diet.
-            killer.Energy += Diet.MeatGain(world, killer, MeatValue(world, fight, killer == attacker ? defender : attacker));
+            var prey = killer == attacker ? defender : attacker;
+            double meat = MeatValue(world, fight, prey);
+            double gain = Diet.MeatGain(world, killer, meat);
+            killer.Energy += gain;
             Sex.CapEnergy(world, killer);
-            FoodContests.StartDigesting(world, killer);
+            DietStats.RecordMeat(world, killer, prey, gain, killerAttacked: killer == attacker);
+            FoodContests.StartDigesting(world, killer, meat, meat: true);
             if (killer == attacker)
             {
                 stats.PredationKills++;
@@ -210,6 +217,8 @@ internal static class Aggression
         var cfg = world.Config.Aggression;
         if (cfg.KillValue == KillValueMode.Fixed)
             return BodySize.KillValue(world, prey);
+        if (cfg.KillValue == KillValueMode.Body)
+            return cfg.KillEnergyMultiplier * (Math.Max(prey.Energy, 0) + prey.Wounds + prey.BodyEnergy);
 
         // Energy-conserving: at most what the prey actually held, i.e. its energy when the attack began (all of
         // it was lost to damage and metabolism since) plus the reproduction cost really paid to build its body.

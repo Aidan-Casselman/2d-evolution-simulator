@@ -21,9 +21,15 @@ internal static class Metabolism
             + e.SenseCostCoeff * genome.SensingRadius;
     }
 
+    /// <summary>The movement part of <see cref="CostPerTick"/>.</summary>
+    internal static double MoveCost(World world, Genome genome) =>
+        world.Config.Energy.MoveCostCoeff * genome.Speed * genome.Speed * (world.Config.Size.Enabled ? genome.Size : 1);
+
     public static void Apply(World world, Organism organism)
     {
-        organism.Energy -= CostPerTick(world, organism.Genome);
+        double cost = CostPerTick(world, organism.Genome);
+        if (organism.Resting) cost -= MoveCost(world, organism.Genome); // eating.restWhileDigesting
+        organism.Energy -= cost;
         organism.Age++;
         if (organism.Energy <= 0)
             world.Kill(organism, DeathCause.Starvation);

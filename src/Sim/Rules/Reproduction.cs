@@ -34,12 +34,13 @@ internal static class Reproduction
     /// <summary>One asexual child: the parent pays the cost and splits what is left evenly with the child.</summary>
     internal static void Fission(World world, Organism parent)
     {
-        double share = (parent.Energy - BodySize.ReproductionCost(world, parent)) / 2;
+        double cost = BodySize.ReproductionCost(world, parent);
+        double share = (parent.Energy - cost) / 2;
         parent.Energy = share;
 
         var genome = Mutation.Mutate(parent.Genome, world);
         double angle = world.Rng.NextAngle();
         var position = parent.Position + Vec2.FromAngle(angle) * world.Config.Reproduction.ChildOffset;
-        world.AddOrganism(position, angle, share, genome, parent);
+        world.AddOrganism(position, angle, share, genome, parent, bodyEnergy: cost);
     }
 }

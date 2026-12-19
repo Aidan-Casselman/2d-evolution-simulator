@@ -1902,3 +1902,177 @@ public class WallTests
         Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }
+
+public class RealisticFoodTests
+{
+    private static readonly HoldWeights AlwaysFight = new(50, 0, 0, 0, 0);
+
+    private static SimConfig Realistic(bool sex = false, bool size = true, double efficiency = 1)
+    {
+        var c = new SimConfig { Seed = 5, Ticks = 3000 };
+        c.Food.Value = 4;
+        c.Food.SpawnRate = 20;
+        c.Contest.Mode = ContestMode.Physical;
+        c.Reproduction.Cost = 40;
+        c.Size.Enabled = size;
+        c.Sex.Enabled = sex;
+        c.Diet.Enabled = true;
+        c.Diet.HuntingBonus = 3;
+        c.Diet.MinEfficiency = 0.05;
+        c.Eating.PlantTicksPerEnergy = 1;
+        c.Eating.MeatTicksPerEnergy = 0.5;
+        c.Eating.RestWhileDigesting = true;
+        c.Aggression.Enabled = true;
+        c.Aggression.KillValue = KillValueMode.Body;
+        c.Aggression.KillEnergyMultiplier = efficiency;
+        c.Founders.Fraction = 0.2;
+        c.Founders.Genes["diet"] = 1;
+        c.Founders.Genes["aggression"] = 1;
+        c.Founders.Genes["c_bias"] = 4;
+        return c;
+    }
+
+    private static World Empty(Action<SimConfig>? change = null)
+    {
+        var c = Realistic(size: false);
+        c.Organism.InitialPopulation = 0;
+        c.Food.InitialFood = 0;
+        c.Food.SpawnRate = 0;
+        change?.Invoke(c);
+        return new World(c);
+    }
+
+    /// <summary>The whole arena's energy, tick by tick: nothing but growing plants may ever add to it.</summary>
+    [Theory]
+    [InlineData(false, true, 1.0)]
+    [InlineData(false, false, 1.0)]
+    [InlineData(true, true, 1.0)]
+    [InlineData(false, true, 0.7)]
+    public void OnlyPlantsAddEnergy(bool sex, bool size, double efficiency)
+    {
+        var world = new World(Realistic(sex, size, efficiency));
+        for (int i = 0; i < 3000 && !world.IsExtinct; i++)
+        {
+            double before = world.TotalEnergy();
+            long grown = world.Stats.FoodSpawned;
+            world.Step();
+            double plants = (world.Stats.FoodSpawned - grown) * world.Config.Food.Value;
+            Assert.True(world.TotalEnergy() <= before + plants + 1e-6, $"energy created at tick {world.Tick}");
+        }
+        Assert.True(world.Stats.PredationKills > 20, $"only {world.Stats.PredationKills} kills, the test proves little");
+        Assert.True(world.Stats.Births > 20);
+    }
+
+    /// <summary>
+    /// The strict version: with metabolism off, nothing burns energy in the background that could hide a small leak.
+    /// Body mode must still never create any, and the same check must catch Prey mode, whose leak is tiny (it values
+    /// a body at the prey's own mutated size instead of what its parent paid).
+    /// </summary>
+    [Theory]
+    [InlineData(KillValueMode.Body, false, false)]
+    [InlineData(KillValueMode.Body, true, false)]
+    [InlineData(KillValueMode.Prey, false, true)]
+    public void NoLeakEvenWithoutMetabolism(KillValueMode mode, bool sex, bool leaks)
+    {
+        var c = Realistic(sex);
+        c.Aggression.KillValue = mode;
+        c.Energy.BaselineDrain = c.Energy.MoveCostCoeff = c.Energy.SenseCostCoeff = 0;
+        var world = new World(c);
+        double worst = 0;
+        for (int i = 0; i < 2000 && !world.IsExtinct; i++)
+        {
+            double before = world.TotalEnergy();
+            long grown = world.Stats.FoodSpawned;
+            world.Step();
+            worst = Math.Max(worst, world.TotalEnergy() - before - (world.Stats.FoodSpawned - grown) * c.Food.Value);
+        }
+        Assert.True(world.Stats.PredationKills > 50, $"only {world.Stats.PredationKills} kills");
+        if (leaks) Assert.True(worst > 1e-3, $"largest rise {worst}");
+        else Assert.True(worst < 1e-6, $"largest rise {worst}");
+    }
+
+    /// <summary>The ledger must be able to fail: the old fixed kill value creates energy and is caught.</summary>
+    [Fact]
+    public void LedgerCatchesTheFixedKillValue()
+    {
+        var c = Realistic();
+        c.Aggression.KillValue = KillValueMode.Fixed;
+        c.Aggression.KillEnergyMultiplier = 50;
+        var world = new World(c);
+        bool caught = false;
+        for (int i = 0; i < 1000 && !caught; i++)
+        {
+            double before = world.TotalEnergy();
+            long grown = world.Stats.FoodSpawned;
+            world.Step();
+            caught = world.TotalEnergy() > before + (world.Stats.FoodSpawned - grown) * c.Food.Value + 1e-6;
+        }
+        Assert.True(caught);
+    }
+
+    [Fact]
+    public void ChildBodyIsWhatTheParentPaid()
+    {
+        var world = new World(Realistic());
+        for (int i = 0; i < 1500; i++) world.Step();
+        Assert.Contains(world.Organisms, o => o.ParentId != 0);
+        Assert.All(world.Organisms, o => Assert.InRange(o.BodyEnergy, 40 * 0.7, 40 * 2.0));
+        Assert.Contains(world.Organisms, o => Math.Abs(o.BodyEnergy - 40 * o.Genome.Size) > 1e-9); // mutated size, same price
+    }
+
+    [Fact]
+    public void GrazerChewsInPlaceAndPaysNoMovement()
+    {
+        var world = Empty();
+        var grazer = world.AddOrganism(new Vec2(500, 500), 0, 30, new Genome(60, 2, 0, 0), parent: null);
+        world.AddFood(new Vec2(500, 500));
+        world.Step();
+        Assert.Equal(1 + 4, grazer.DigestEndTick); // 4 energy x 1 tick
+        var place = grazer.Position;
+        double before = grazer.Energy;
+        world.Step();
+        Assert.True(grazer.Resting);
+        Assert.Equal(place, grazer.Position);
+        Assert.Equal(0.05 + 0.0005 * 60, before - grazer.Energy, 9); // baseline + sensing only
+        for (int i = 0; i < 3; i++) world.Step();
+        Assert.False(grazer.Resting);
+    }
+
+    [Fact]
+    public void BigKillMeansALongRest()
+    {
+        var world = Empty(c => c.Reproduction.Threshold = 1000); // so the meal isn't split with a child
+        var hunter = world.AddOrganism(new Vec2(500, 500), 0, 60, new Genome(60, 2, 0, 1, default, AlwaysFight, Diet: 1), parent: null);
+        var prey = world.AddOrganism(new Vec2(505, 500), 0, 12, new Genome(60, 2, 0, 0, default, AlwaysFight), parent: null);
+        double start = world.TotalEnergy();
+        int kill = 0;
+        while (prey.Alive && kill < 50) { world.Step(); kill = world.Tick; }
+        Assert.False(prey.Alive);
+        Assert.InRange(hunter.DigestEndTick - kill, 24, 26); // about (12 + 40) x 0.5
+        Assert.True(hunter.Energy > 60);
+        Assert.True(world.TotalEnergy() < start);
+    }
+
+    [Fact]
+    public void NobodyEatsWhatTheyCannotDigest()
+    {
+        var world = Empty();
+        var carnivore = world.AddOrganism(new Vec2(500, 500), 0, 50, new Genome(60, 2, 0, 1, Diet: 1), parent: null);
+        world.AddFood(new Vec2(500, 500));
+        var herbivore = world.AddOrganism(new Vec2(1500, 1500), 0, 50, new Genome(60, 2, 0, 1, Diet: 0), parent: null);
+        world.AddOrganism(new Vec2(1520, 1500), 0, 50, new Genome(60, 0.5, 0, 0, Diet: 0), parent: null);
+        world.Step();
+        Assert.Equal(0, world.Stats.FoodEaten);
+        Assert.Equal(-1, carnivore.TargetFoodId);
+        Assert.Equal(-1, herbivore.TargetPreyId);
+    }
+
+    [Fact]
+    public void TwoFoundingLineages()
+    {
+        var world = new World(Realistic());
+        int n = world.Config.Organism.InitialPopulation;
+        Assert.Equal(n / 5, world.Organisms.Count(o => o.Lineage == 1));
+        Assert.All(world.Organisms, o => Assert.Equal(o.Lineage == 1 ? 1 : 0, o.Genome.Diet));
+    }
+}

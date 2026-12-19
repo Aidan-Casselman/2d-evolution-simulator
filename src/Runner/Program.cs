@@ -80,6 +80,8 @@ public static class Program
         var stopwatch = Stopwatch.StartNew();
         var world = new World(config);
         var log = config.Logging;
+        bool audit = config.Aggression.Enabled && config.Aggression.KillValue == KillValueMode.Body && !config.Invasion.Enabled;
+        double maxEnergyCreated = 0;
 
         using (var timeSeries = new TimeSeriesLogger(Path.Combine(outDir, "timeseries.csv")))
         using (var patches = log.PatchLog ? new PatchLogger(Path.Combine(outDir, "patches.csv")) : null)
@@ -92,9 +94,15 @@ public static class Program
             snapshots?.Write(world);
             life?.Write(world); // founders
 
+            // Body mode promises that only plants add energy; check it on every tick of every run.
             while (world.Tick < config.Ticks && !world.IsExtinct)
             {
+                double before = audit ? world.TotalEnergy() : 0;
+                long grown = world.Stats.FoodSpawned;
                 world.Step();
+                if (audit)
+                    maxEnergyCreated = Math.Max(maxEnergyCreated,
+                        world.TotalEnergy() - before - (world.Stats.FoodSpawned - grown) * config.Food.Value);
                 contests?.Write(world);
                 life?.Write(world);
 
@@ -164,6 +172,8 @@ public static class Program
             ambushKills = stats.AmbushKills,
             oneShotKills = stats.OneShotKills,
             wallCrossings = stats.WallCrossings,
+            maxEnergyCreatedInATick = audit ? maxEnergyCreated : (double?)null,
+            dietGroups = config.Diet.Enabled ? stats.DietGroups : null,
             wallBumps = stats.WallBumps,
             defenderKills = stats.DefenderKills,
             escapes = stats.Escapes,

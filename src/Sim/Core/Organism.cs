@@ -47,6 +47,14 @@ public sealed class Organism
     public double Heading { get; internal set; }
     public double Energy { get; internal set; }
     public int Age { get; internal set; }
+    /// <summary>Energy really paid to build this body (the reproduction cost its parent or parents paid).</summary>
+    public double BodyEnergy { get; internal set; }
+    /// <summary>Energy knocked out of it by the attack or fight it is in (bookkeeping for KillValueMode.Body).</summary>
+    internal double Wounds { get; set; }
+    /// <summary>Staying put to digest this tick (eating.restWhileDigesting): pays no movement cost.</summary>
+    public bool Resting { get; internal set; }
+    /// <summary>What it is digesting, or last digested (statistics and viewer only).</summary>
+    public bool LastMealWasMeat { get; internal set; }
     public int ChildCount { get; internal set; }
     /// <summary>0 for residents; 1 for invasion-test invaders and all their descendants (inherited).</summary>
     public int Lineage { get; internal set; }
@@ -109,6 +117,7 @@ public sealed class Organism
     /// <summary>Lose energy to a hit and remember it. Same arithmetic as subtracting directly; no RNG, no feedback into the sim.</summary>
     internal void TakeDamage(double amount, int tick)
     {
+        Wounds += Math.Min(amount, Math.Max(Energy, 0));
         Energy -= amount;
         MarkDamaged(amount, tick);
     }

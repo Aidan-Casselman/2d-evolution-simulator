@@ -25,6 +25,7 @@ public sealed class SimConfig
     public SizeConfig Size { get; set; } = new();
     public DietConfig Diet { get; set; } = new();
     public InvasionConfig Invasion { get; set; } = new();
+    public FoundersConfig Founders { get; set; } = new();
     public SpeciesConfig Species { get; set; } = new();
     public SexConfig Sex { get; set; } = new();
     public WallsConfig Walls { get; set; } = new();
@@ -86,6 +87,9 @@ public sealed class SimConfig
         Check(EatDistance >= 0, "eating.envelopFraction too high for this body/food radius (eat distance < 0)");
         Check(Eating.ContestRange >= 0, "eating.contestRange must be >= 0");
         Check(Eating.DigestTicks >= 0, "eating.digestTicks must be >= 0");
+        Check(Eating.PlantTicksPerEnergy >= 0 && Eating.MeatTicksPerEnergy >= 0, "eating.plantTicksPerEnergy and meatTicksPerEnergy must be >= 0");
+        Check(Diet.MinEfficiency is >= 0 and <= 1, "diet.minEfficiency must be in [0, 1]");
+        Check(Diet.MinEfficiency == 0 || Diet.Enabled, "diet.minEfficiency needs diet.enabled");
         Check(Contest.FightCost >= 0, "contest.fightCost must be >= 0");
         Check(Logging.Interval >= 1, "logging.interval must be >= 1");
         Check(Aggression.OneShotSizeRatio == 0 || Size.Enabled, "aggression.oneShotSizeRatio needs size.enabled");
@@ -115,6 +119,8 @@ public sealed class SimConfig
         Check(Genes.Diet.Min >= 0 && Genes.Diet.Max <= 1, "genes.diet range must lie in [0, 1]");
         Check(Diet.Shape > 0, "diet.shape must be > 0");
         EvolutionSim.Sim.Rules.Invasion.Validate(Invasion, Genes, errors);
+        Check(Founders.Fraction is >= 0 and <= 1, "founders.fraction must be in [0, 1]");
+        EvolutionSim.Sim.Rules.Invasion.ValidateGenes(Founders.Genes, "founders.genes", Genes, errors);
         Genes.Tag.Validate("genes.tag", errors);
         Genes.Tolerance.Validate("genes.tolerance", errors);
         Genes.Hunger.Validate("genes.hunger", errors);
@@ -148,8 +154,8 @@ public sealed class SimConfig
         Check(Aggression.DamagePerTick >= 0, "aggression.damagePerTick must be >= 0");
         Check(Aggression.EnergyStrength >= 0, "aggression.energyStrength must be >= 0");
         Check(Aggression.KillEnergyMultiplier >= 0, "aggression.killEnergyMultiplier must be >= 0");
-        Check(Aggression.KillValue != KillValueMode.Prey || Aggression.KillEnergyMultiplier <= 1,
-            "aggression.killEnergyMultiplier is an efficiency in Prey mode and must be <= 1 (more would create energy)");
+        Check(Aggression.KillValue == KillValueMode.Fixed || Aggression.KillEnergyMultiplier <= 1,
+            "aggression.killEnergyMultiplier is an efficiency in Prey and Body mode and must be <= 1 (more would create energy)");
         Check(Aggression.AttackCooldown >= 0, "aggression.attackCooldown must be >= 0");
         Check(Aggression.FleeTicks >= 0, "aggression.fleeTicks must be >= 0");
         Check(Contest.Physical.DamagePerTick >= 0, "contest.physical.damagePerTick must be >= 0");
@@ -325,6 +331,19 @@ public sealed class EatingConfig
     /// and wanders instead. Caps intake at Value / DigestTicks per tick. 0 = off.
     /// </summary>
     public int DigestTicks { get; set; } = 0;
+    /// <summary>
+    /// Realistic food (E13): extra digestion ticks per unit of plant energy eaten, divided by body size. Grass is
+    /// poor food: it has to be eaten in small bites, each taking its time, so a grazer's intake per tick is capped
+    /// at 1 / plantTicksPerEnergy however much grass there is. 0 (the default) = off, bit-identical to before.
+    /// </summary>
+    public double PlantTicksPerEnergy { get; set; } = 0;
+    /// <summary>The same for meat: a big kill takes longer to digest than a small one. 0 (the default) = off.</summary>
+    public double MeatTicksPerEnergy { get; set; } = 0;
+    /// <summary>
+    /// If true, a digesting organism stays where it is and pays no movement cost (baseline and sensing costs stay),
+    /// instead of wandering. It can still be attacked. False (the default) = bit-identical to before.
+    /// </summary>
+    public bool RestWhileDigesting { get; set; } = false;
 
     public double EatDistance(double bodyRadius, double foodRadius) =>
         bodyRadius + foodRadius - 2 * foodRadius * EnvelopFraction;
@@ -427,6 +446,13 @@ public enum KillValueMode
     /// what it carried. Unlike Fixed, a kill can never return more energy than the prey cost the world.
     /// </summary>
     Prey,
+    /// <summary>
+    /// Strictly energy-conserving (E13): killEnergyMultiplier (an efficiency, at most 1) x (the energy the prey has
+    /// left + the energy the attack knocked out of it + the energy really paid to build its body). Unlike Prey,
+    /// energy the prey burned on metabolism during the fight is gone, and the body is worth what its parent paid,
+    /// not what its own (mutated) size would cost. World.TotalEnergy can then only rise through plants.
+    /// </summary>
+    Body,
 }
 
 /// <summary>
@@ -521,6 +547,23 @@ public sealed class DietConfig
     /// of meat and better at getting it. 0 (the default) = diet only affects digestion, bit-identical to before.
     /// </summary>
     public double HuntingBonus { get; set; } = 0;
+    /// <summary>
+    /// An organism ignores food it can barely digest (E13): no grazing when (1 - d)^shape is below this, and no
+    /// hunting when d^shape is below it. Stops carnivores from filling up on grass that gives them nothing, and
+    /// herbivores from hunting. They still defend themselves. 0 (the default) = off, bit-identical to before.
+    /// </summary>
+    public double MinEfficiency { get; set; } = 0;
+}
+
+/// <summary>
+/// A second founding lineage (E13): this share of the founders has the given genes replaced (names as in
+/// invasion.genes) and carries lineage 1, e.g. grazers and hunters that both exist from tick 0. Unlike an invasion
+/// it adds no organisms, so no energy. Fraction 0 (the default) = one kind of founder, bit-identical to before.
+/// </summary>
+public sealed class FoundersConfig
+{
+    public double Fraction { get; set; } = 0;
+    public Dictionary<string, double> Genes { get; set; } = new();
 }
 
 public enum SpatialIndexKind

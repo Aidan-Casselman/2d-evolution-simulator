@@ -110,10 +110,12 @@ internal static class PhysicalContests
             food.Consumed = true;
             world.Stats.FoodEaten++;
             patch.FoodEaten++;
-            winner.Energy += Diet.PlantGain(world, winner, world.Config.Food.Value);
+            double gain = Diet.PlantGain(world, winner, world.Config.Food.Value);
+            winner.Energy += gain;
+            DietStats.RecordPlantMeal(world, winner, gain);
             Sex.CapEnergy(world, winner);
             winner.LastFoodActionTick = tick;
-            FoodContests.StartDigesting(world, winner);
+            FoodContests.StartDigesting(world, winner, world.Config.Food.Value, meat: false);
         }
         foreach (var o in new[] { a, b })
             if (o.Alive && o != winner) Retreat(world, o, food);

@@ -71,11 +71,16 @@ public static class Invasion
         if (!cfg.Enabled) return;
         if (cfg.Tick < 1) errors.Add("invasion.tick must be >= 1");
         if (cfg.Fraction <= 0 || cfg.Fraction > 1) errors.Add("invasion.fraction must be in (0, 1]");
-        foreach (var (name, value) in cfg.Genes)
+        ValidateGenes(cfg.Genes, "invasion.genes", genes, errors);
+    }
+
+    internal static void ValidateGenes(Dictionary<string, double> overrides, string path, GenesConfig genes, List<string> errors)
+    {
+        foreach (var (name, value) in overrides)
         {
             if (!GeneNames.Contains(name))
             {
-                errors.Add($"invasion.genes: unknown gene '{name}' (use {string.Join(", ", GeneNames)})");
+                errors.Add($"{path}: unknown gene '{name}' (use {string.Join(", ", GeneNames)})");
                 continue;
             }
             var range = name switch
@@ -93,7 +98,7 @@ public static class Invasion
                 _ => genes.CombatWeights,
             };
             if (value < range.Min || value > range.Max)
-                errors.Add($"invasion.genes.{name} = {value} is outside its range [{range.Min}, {range.Max}]");
+                errors.Add($"{path}.{name} = {value} is outside its range [{range.Min}, {range.Max}]");
         }
     }
 }

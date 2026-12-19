@@ -14,6 +14,7 @@ public static class Behaviour
     public static void Move(World world, Organism organism)
     {
         organism.TargetMateId = -1;
+        organism.Resting = false;
         if (organism.Fight is { } fight)
         {
             // Locked in a food fight or an attack: stays put.
@@ -48,9 +49,16 @@ public static class Behaviour
             return;
         }
 
+        if (world.Config.Eating.RestWhileDigesting && organism.IsDigesting(world.Tick) && !organism.IsRetreating(world.Tick))
+        {
+            organism.Resting = true; // chewing or sleeping it off: stays put, pays no movement cost
+            organism.TargetFoodId = -1;
+            return;
+        }
+
         // A digesting or retreating organism ignores food and prey and wanders.
         bool paused = organism.IsForagingPaused(world.Tick);
-        var target = paused ? null : world.NearestFood(organism.Position, organism.Genome.SensingRadius);
+        var target = paused || !Diet.EatsPlants(world, organism) ? null : world.NearestFood(organism.Position, organism.Genome.SensingRadius);
         var prey = paused ? null : ChoosePrey(world, organism, target);
 
         if (prey != null)
@@ -93,7 +101,7 @@ public static class Behaviour
     {
         var cfg = world.Config.Aggression;
         double a = organism.Genome.Aggression;
-        if (!cfg.Enabled || a <= 0) return null;
+        if (!cfg.Enabled || a <= 0 || !Diet.EatsMeat(world, organism)) return null;
 
         double radius = organism.Genome.SensingRadius;
         var prey = world.NearestOrganism(organism.Position, radius, other =>

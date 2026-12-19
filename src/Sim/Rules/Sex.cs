@@ -126,7 +126,7 @@ public static class Sex
         var genome = Mutation.Mutate(Recombine(a.Genome, b.Genome, world.Rng), world);
         double angle = world.Rng.NextAngle();
         var position = a.Position + Vec2.FromAngle(angle) * world.Config.Reproduction.ChildOffset;
-        world.AddOrganism(position, angle, giftA + giftB, genome, a, mate: b);
+        world.AddOrganism(position, angle, giftA + giftB, genome, a, mate: b, bodyEnergy: (costA + costB) / 2);
         world.Stats.SexualBirths++;
         a.ReadySinceTick = -1;
         b.ReadySinceTick = -1;

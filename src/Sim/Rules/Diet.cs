@@ -14,6 +14,14 @@ public static class Diet
     public static double Of(World world, Organism organism) =>
         world.Config.Diet.Enabled ? organism.Genome.Diet : 0;
 
+    /// <summary>Digests plants well enough to bother eating them (diet.minEfficiency; always true when that is 0).</summary>
+    public static bool EatsPlants(World world, Organism organism) =>
+        world.Config.Diet.MinEfficiency == 0 || PlantGain(world, organism, 1) >= world.Config.Diet.MinEfficiency;
+
+    /// <summary>Digests meat well enough to bother hunting (diet.minEfficiency; always true when that is 0).</summary>
+    public static bool EatsMeat(World world, Organism organism) =>
+        world.Config.Diet.MinEfficiency == 0 || MeatGain(world, organism, 1) >= world.Config.Diet.MinEfficiency;
+
     /// <summary>Energy actually gained from <paramref name="amount"/> of plant food: amount * (1 - d)^shape.</summary>
     public static double PlantGain(World world, Organism organism, double amount) =>
         world.Config.Diet.Enabled
