@@ -1762,6 +1762,68 @@ public class SexTests
     }
 
     [Theory]
+    [InlineData(1.5, 150, 15)] // asexual cap: 165 capped at 1.5 x 100, 15 wasted
+    [InlineData(0, 165, 0)]    // no cap (the default): it keeps everything
+    public void AsexualStorageCapUnderAFullPopulation(double factor, double expected, double wasted)
+    {
+        var config = Config();
+        config.Sex.Enabled = false;
+        config.Organism.InitialPopulation = 0;
+        config.Organism.MaxPopulation = 1; // full: it cannot split, so it keeps eating
+        config.Organism.MaxEnergyFactor = factor;
+        var world = new World(config);
+        var a = world.AddOrganism(new Vec2(500, 500), 0, 145, Body(speed: 0), null);
+        world.AddFood(new Vec2(500, 500));
+        world.Step();
+        Assert.Single(world.Organisms);
+        Assert.Equal(expected, a.Energy, 9);
+        Assert.Equal(wasted, world.Stats.EnergyWasted, 9);
+    }
+
+    [Fact]
+    public void BackgroundMortalityKillsAtItsRateAndOpensPlacesUnderTheCap()
+    {
+        var config = Config();
+        config.Sex.Enabled = false;
+        config.Organism.InitialPopulation = 0;
+        config.Organism.MaxPopulation = 200;
+        config.Organism.MaxEnergyFactor = 1.5;
+        config.Organism.BackgroundMortality = 0.01;
+        var world = new World(config);
+        for (int i = 0; i < 200; i++)
+            world.AddOrganism(new Vec2(5 * i, 500), 0, 150, Body(speed: 0), null); // full, so only background deaths
+        bool logged = false;
+        for (int t = 0; t < 100; t++)
+        {
+            world.Step();
+            logged |= world.DeathsThisTick.Any(d => d.Cause == DeathCause.Background);
+        }
+        // 200 organisms x 100 ticks x 0.01 = about 200 deaths; every death frees a place that a full organism refills.
+        Assert.InRange(world.Stats.BackgroundDeaths, 150, 250);
+        Assert.Equal(0, world.Stats.StarvationDeaths + world.Stats.KilledDeaths);
+        Assert.True(world.Stats.Births >= world.Stats.BackgroundDeaths - 200);
+        Assert.True(logged); // the deaths log names the cause
+    }
+
+    [Fact]
+    public void NoBackgroundMortalityByDefault()
+    {
+        var config = Config();
+        var world = new World(config);
+        for (int t = 0; t < 200; t++) world.Step();
+        Assert.Equal(0, world.Stats.BackgroundDeaths);
+        Assert.Throws<InvalidOperationException>(() => new World(new SimConfig { Organism = { BackgroundMortality = 1 } }));
+    }
+
+    [Fact]
+    public void AsexualStorageCapBelowTheThresholdIsRejected()
+    {
+        var config = new SimConfig();
+        config.Organism.MaxEnergyFactor = 0.5;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
+    }
+
+    [Theory]
     [InlineData(0, 0.05, 0)]
     [InlineData(10, 0.6, 0)]
     [InlineData(10, -0.1, 0)]
@@ -2074,5 +2136,85 @@ public class RealisticFoodTests
         int n = world.Config.Organism.InitialPopulation;
         Assert.Equal(n / 5, world.Organisms.Count(o => o.Lineage == 1));
         Assert.All(world.Organisms, o => Assert.Equal(o.Lineage == 1 ? 1 : 0, o.Genome.Diet));
+    }
+}
+
+public class IslandTests
+{
+    private static SimConfig Config(int grid = 2, double radius = 150)
+    {
+        var c = new SimConfig { Seed = 7 };
+        c.World.Width = 1000;
+        c.World.Height = 1000;
+        c.Food.Islands.Enabled = true;
+        c.Food.Islands.Grid = grid;
+        c.Food.Islands.Radius = radius;
+        c.Food.Depletion.Enabled = false;
+        c.Food.InitialFood = 300;
+        c.Food.SpawnRate = 3;
+        c.Organism.InitialPopulation = 60;
+        return c;
+    }
+
+    private static double NearestIsland(World world, Vec2 p) =>
+        world.FoodPatches.Min(island => world.Space.Distance(p, island.Position));
+
+    [Fact]
+    public void IslandsSitOnARegularLattice()
+    {
+        var world = new World(Config(grid: 2));
+        var centres = world.FoodPatches.Select(p => (p.Position.X, p.Position.Y)).ToList();
+        Assert.Equal(new[] { (250.0, 250.0), (750.0, 250.0), (250.0, 750.0), (750.0, 750.0) }, centres);
+    }
+
+    [Fact]
+    public void FoodGrowsOnlyOnIslandsAndFoundersStartThere()
+    {
+        var world = new World(Config(grid: 4, radius: 60));
+        Assert.Equal(16, world.FoodPatches.Count);
+        Assert.All(world.Organisms, o => Assert.True(NearestIsland(world, o.Position) <= 60 + 1e-9));
+        for (int i = 0; i < 300; i++)
+        {
+            world.Step();
+            Assert.All(world.Food, f => Assert.True(NearestIsland(world, f.Position) <= 60 + 1e-9));
+        }
+        Assert.True(world.Stats.FoodSpawned > 300 + 500); // still growing: islands never run out
+    }
+
+    [Fact]
+    public void FoodCoversTheWholeIslandEvenly()
+    {
+        var config = Config(grid: 1, radius: 400);
+        config.Food.InitialFood = 4000;
+        config.Food.MaxFood = 4000;
+        config.Organism.InitialPopulation = 0;
+        var world = new World(config);
+        var centre = world.FoodPatches.Single().Position;
+        // Uniform over a disc: a quarter of the items lie within half the radius.
+        double inner = world.Food.Count(f => world.Space.Distance(f.Position, centre) <= 200) / (double)world.Food.Count;
+        Assert.InRange(inner, 0.22, 0.28);
+    }
+
+    [Fact]
+    public void IslandRunsAreDeterministic()
+    {
+        List<(int, double, double)> Run()
+        {
+            var world = new World(Config());
+            for (int i = 0; i < 300; i++) world.Step();
+            return world.Organisms.Select(o => (o.Id, o.Position.X, o.Position.Y)).ToList();
+        }
+        Assert.Equal(Run(), Run());
+    }
+
+    [Theory]
+    [InlineData(2, 300, false)] // overlapping: 2 x 300 > 1000 / 2
+    [InlineData(0, 100, false)]
+    [InlineData(2, 100, true)]  // islands never run out
+    public void BadIslandConfigIsRejected(int grid, double radius, bool depletion)
+    {
+        var config = Config(grid, radius);
+        config.Food.Depletion.Enabled = depletion;
+        Assert.Throws<InvalidOperationException>(() => new World(config));
     }
 }

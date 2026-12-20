@@ -78,6 +78,9 @@ public sealed class SimConfig
         Check(Food.Depletion.RespawnDelay >= 0, "food.depletion.respawnDelay must be >= 0");
         Check(Organism.InitialPopulation >= 0, "organism.initialPopulation must be >= 0");
         Check(Organism.MaxPopulation >= Organism.InitialPopulation, "organism.maxPopulation must be >= initialPopulation");
+        Check(Organism.MaxEnergyFactor == 0 || Organism.MaxEnergyFactor >= 1,
+            "organism.maxEnergyFactor must be 0 (no cap) or >= 1 (below 1 nobody could reach the reproduction threshold)");
+        Check(Organism.BackgroundMortality >= 0 && Organism.BackgroundMortality < 1, "organism.backgroundMortality must be in [0, 1)");
         Check(Organism.BodyRadius > 0, "organism.bodyRadius must be > 0");
         Check(Organism.StartEnergy > 0, "organism.startEnergy must be > 0");
         Check(Reproduction.Threshold > Reproduction.Cost, "reproduction.threshold must be > reproduction.cost");
@@ -95,6 +98,14 @@ public sealed class SimConfig
         Check(Aggression.OneShotSizeRatio == 0 || Size.Enabled, "aggression.oneShotSizeRatio needs size.enabled");
         Check(Aggression.OneShotSizeRatio >= 0, "aggression.oneShotSizeRatio must be >= 0");
         Check(Diet.HuntingBonus == 0 || Diet.Enabled, "diet.huntingBonus needs diet.enabled");
+        if (Food.Islands.Enabled)
+        {
+            Check(Food.Islands.Grid >= 1, "food.islands.grid must be >= 1");
+            Check(Food.Islands.Radius > 0, "food.islands.radius must be > 0");
+            Check(2 * Food.Islands.Radius <= Math.Min(World.Width, World.Height) / Food.Islands.Grid,
+                "food.islands.radius is too large: neighbouring islands would overlap");
+            Check(!Food.Depletion.Enabled, "food.islands needs food.depletion off (islands never run out)");
+        }
         if (Walls.Enabled)
         {
             Check(Walls.Count >= 1, "walls.count must be >= 1");
@@ -191,6 +202,24 @@ public sealed class FoodConfig
     public double Radius { get; set; } = 3;
     /// <summary>Patches run out and move. Off = fixed, inexhaustible patches.</summary>
     public PatchDepletionConfig Depletion { get; set; } = new();
+    /// <summary>Food islands surrounded by desert (E14). Replaces the patches when on.</summary>
+    public FoodIslandsConfig Islands { get; set; } = new();
+}
+
+/// <summary>
+/// Food islands (E14, after the island biogeography idea): grid x grid round islands on a regular lattice, spaced
+/// world size / grid apart so every island is equally isolated on the wrap-around arena. Food grows only on islands,
+/// uniformly inside each one (a hard shore, not a Gaussian), and islands never run out. Between them is desert: no
+/// food, but organisms can cross it. Founders start on islands. The islands are the food patches, so per-patch
+/// logging works per island (set logging.patchRadius to the island radius). OFF by default, and bit-identical when off.
+/// </summary>
+public sealed class FoodIslandsConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>Islands per row and per column (grid x grid in all).</summary>
+    public int Grid { get; set; } = 2;
+    /// <summary>Island radius. The desert between neighbouring shores is world width / grid - 2 x radius.</summary>
+    public double Radius { get; set; } = 200;
 }
 
 public sealed class PatchDepletionConfig
@@ -207,8 +236,23 @@ public sealed class PatchDepletionConfig
 public sealed class OrganismConfig
 {
     public int InitialPopulation { get; set; } = 200;
-    /// <summary>Safety cap only, so a bug cannot freeze batch runs.</summary>
+    /// <summary>
+    /// Safety cap by default, so a bug cannot freeze batch runs. Set low (E15) it holds the population below what the
+    /// food supports, so food is abundant per organism: at the cap nobody can reproduce until someone dies.
+    /// </summary>
     public int MaxPopulation { get; set; } = 4000;
+    /// <summary>
+    /// Asexual runs only (sex has its own, sex.maxEnergyFactor): an organism stores at most this x its reproduction
+    /// threshold and wastes anything it gains beyond that. 0 = no cap (the default, bit-identical to before). Without
+    /// it, organisms blocked by a low maxPopulation keep eating and pile up energy without limit.
+    /// </summary>
+    public double MaxEnergyFactor { get; set; } = 0;
+    /// <summary>
+    /// Chance per tick that an organism dies of something unrelated to food or fights (a constant hazard, so lifespans
+    /// average 1 / this). 0 = off (the default, bit-identical to before). E15 needs it: under a low maxPopulation with
+    /// plenty of food almost nobody dies, so nobody can be born and nothing evolves.
+    /// </summary>
+    public double BackgroundMortality { get; set; } = 0;
     public double BodyRadius { get; set; } = 5;
     public double StartEnergy { get; set; } = 50;
     /// <summary>Std dev (radians) of the random heading change per tick while wandering.</summary>

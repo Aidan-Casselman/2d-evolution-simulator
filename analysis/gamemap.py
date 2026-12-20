@@ -74,7 +74,9 @@ def build_map(conditions: list[dict], egta: dict, summary: dict[str, dict], area
     """
     rows, cols, cells = set(), set(), {}
     for c in conditions:
-        sweep = c.get("sweep", {})
+        sweep = dict(c.get("sweep", {}))
+        if c.get("variant"):
+            sweep["variant"] = c["variant"]  # lets a variant (e.g. E15's population caps) be a row or column
         if rows_key not in sweep or cols_key not in sweep:
             continue
         r, k = str(sweep[rows_key]), str(sweep[cols_key])

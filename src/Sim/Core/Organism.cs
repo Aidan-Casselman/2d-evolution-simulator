@@ -14,6 +14,8 @@ public enum DeathCause
     Predated,
     /// <summary>Hunter killed by the organism it attacked.</summary>
     KilledByPrey,
+    /// <summary>Background mortality (organism.backgroundMortality): a death unrelated to food or fights.</summary>
+    Background,
 }
 
 /// <summary>One death, for viewers and analysis. Position is where the organism died.</summary>

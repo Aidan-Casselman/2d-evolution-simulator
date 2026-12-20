@@ -6,6 +6,17 @@ internal static class FoodSpawner
 {
     public static void CreatePatches(World world, List<FoodPatch> patches)
     {
+        var islands = world.Config.Food.Islands;
+        if (islands.Enabled)
+        {
+            // A regular lattice, no random draws: the same islands in every run.
+            double dx = world.Space.Width / islands.Grid, dy = world.Space.Height / islands.Grid;
+            for (int row = 0; row < islands.Grid; row++)
+                for (int col = 0; col < islands.Grid; col++)
+                    patches.Add(new FoodPatch(new Vec2((col + 0.5) * dx, (row + 0.5) * dy), 0));
+            return;
+        }
+
         var depletion = world.Config.Food.Depletion;
         for (int i = 0; i < world.Config.Food.PatchCount; i++)
         {
@@ -46,6 +57,14 @@ internal static class FoodSpawner
 
         var patch = PickActivePatch(world);
         if (patch == null) return false; // every patch is dormant
+
+        if (world.Config.Food.Islands.Enabled)
+        {
+            var spot = PointOnIsland(world, patch);
+            if (Walls.IsSolid(world, spot)) return false;
+            world.AddFood(spot);
+            return true;
+        }
 
         var rng = world.Rng;
         double sigma = world.Config.Food.PatchSigma;
@@ -109,6 +128,18 @@ internal static class FoodSpawner
             patch.Remaining = world.Config.Food.Depletion.Capacity;
             patch.Active = true;
         }
+    }
+
+    /// <summary>A uniform random point on a random island (founder placement with islands on).</summary>
+    internal static Vec2 RandomIslandPoint(World world) =>
+        PointOnIsland(world, world.FoodPatches[world.Rng.NextInt(world.FoodPatches.Count)]);
+
+    /// <summary>Uniform over the island's disc.</summary>
+    private static Vec2 PointOnIsland(World world, FoodPatch island)
+    {
+        double angle = world.Rng.NextAngle();
+        double r = world.Config.Food.Islands.Radius * Math.Sqrt(world.Rng.NextDouble());
+        return world.Space.Wrap(new Vec2(island.Position.X + r * Math.Cos(angle), island.Position.Y + r * Math.Sin(angle)));
     }
 
     private static Vec2 RandomPosition(World world) =>

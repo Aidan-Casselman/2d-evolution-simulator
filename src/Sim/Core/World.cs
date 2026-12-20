@@ -47,7 +47,9 @@ public sealed class World
             var genome = Genome.CreateInitial(config, Rng);
             bool second = i < secondFounders;
             if (second) genome = Invasion.WithOverrides(genome, config.Founders.Genes);
-            var position = new Vec2(Rng.Range(0, Space.Width), Rng.Range(0, Space.Height));
+            var position = config.Food.Islands.Enabled
+                ? FoodSpawner.RandomIslandPoint(this)
+                : new Vec2(Rng.Range(0, Space.Width), Rng.Range(0, Space.Height));
             var founder = AddOrganism(position, Rng.NextAngle(), config.Organism.StartEnergy, genome, parent: null);
             if (second) founder.Lineage = Invasion.InvaderLineage;
         }
@@ -253,6 +255,11 @@ public sealed class World
         DietStats.RecordDeath(this, organism, cause);
         _deaths.Add(new DeathRecord(Tick, organism.Id, organism.Position, cause, organism.Age, organism.ChildCount));
 
+        if (cause == DeathCause.Background)
+        {
+            Stats.BackgroundDeaths++;
+            return;
+        }
         var patch = PatchCountersAt(organism.Position);
         if (cause == DeathCause.Starvation)
         {

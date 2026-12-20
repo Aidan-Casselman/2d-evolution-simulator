@@ -18,6 +18,8 @@ public sealed class WorldStats
     /// <summary>Energy gained above the storage cap and thrown away (sex toggle with sex.maxEnergyFactor > 0).</summary>
     public double EnergyWasted { get; internal set; }
     public long StarvationDeaths { get; internal set; }
+    /// <summary>Deaths from organism.backgroundMortality (not part of KilledDeaths or StarvationDeaths).</summary>
+    public long BackgroundDeaths { get; internal set; }
     /// <summary>All non-starvation deaths: FoodFightDeaths + PredatedDeaths + KilledByPreyDeaths.</summary>
     public long KilledDeaths { get; internal set; }
     public long FoodFightDeaths { get; internal set; }

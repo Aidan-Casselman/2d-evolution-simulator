@@ -160,6 +160,7 @@ public static class Program
             foodFightDeaths = stats.FoodFightDeaths,
             predatedDeaths = stats.PredatedDeaths,
             killedByPreyDeaths = stats.KilledByPreyDeaths,
+            backgroundDeaths = stats.BackgroundDeaths,
             foodEaten = stats.FoodEaten,
             foodContests = stats.FoodContests,
             hawkHawk = stats.HawkHawk,

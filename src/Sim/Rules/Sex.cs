@@ -14,15 +14,16 @@ public static class Sex
         organism.Alive && organism.Fight == null && organism.Energy >= BodySize.ReproductionThreshold(world, organism);
 
     /// <summary>
-    /// Sex only: an organism can store at most sex.maxEnergyFactor x its reproduction threshold; anything gained beyond
-    /// that is wasted (and counted in WorldStats.EnergyWasted). Without it, organisms waiting for a mate keep eating and
-    /// pile up energy, and a rich pair later turns it all into a burst of children. Called after every energy gain;
-    /// does nothing with sex off or a factor of 0, so asexual runs are unchanged.
+    /// An organism can store at most a factor x its reproduction threshold; anything gained beyond that is wasted (and
+    /// counted in WorldStats.EnergyWasted). With sex on the factor is sex.maxEnergyFactor: without it, organisms waiting
+    /// for a mate keep eating and pile up energy, and a rich pair later turns it all into a burst of children. With sex
+    /// off it is organism.maxEnergyFactor, for the same problem under a low population cap (E15). Called after every
+    /// energy gain; does nothing with a factor of 0, so asexual runs without the cap are unchanged.
     /// </summary>
     internal static void CapEnergy(World world, Organism organism)
     {
-        double factor = world.Config.Sex.MaxEnergyFactor;
-        if (!world.Config.Sex.Enabled || factor <= 0) return;
+        double factor = world.Config.Sex.Enabled ? world.Config.Sex.MaxEnergyFactor : world.Config.Organism.MaxEnergyFactor;
+        if (factor <= 0) return;
         double cap = factor * BodySize.ReproductionThreshold(world, organism);
         if (organism.Energy <= cap) return;
         world.Stats.EnergyWasted += organism.Energy - cap;

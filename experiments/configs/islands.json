@@ -1,0 +1,155 @@
+{
+  "seed": 1,
+  "ticks": 20000,
+  "world": {
+    "width": 2000,
+    "height": 2000
+  },
+  "food": {
+    "spawnRate": 9,
+    "patchCount": 32,
+    "patchSigma": 50,
+    "maxFood": 20000,
+    "initialFood": 800,
+    "value": 20,
+    "radius": 3,
+    "depletion": {
+      "enabled": false,
+      "capacity": 600,
+      "respawnDelay": 300,
+      "staggerStart": true
+    },
+    "islands": {
+      "enabled": true,
+      "grid": 2,
+      "radius": 350
+    }
+  },
+  "organism": {
+    "initialPopulation": 200,
+    "maxPopulation": 4000,
+    "bodyRadius": 5,
+    "startEnergy": 50,
+    "wanderTurnSigma": 0.3
+  },
+  "genes": {
+    "sensingRadius": {
+      "min": 20,
+      "max": 150,
+      "initial": 60,
+      "mutate": true
+    },
+    "speed": {
+      "min": 0.5,
+      "max": 4,
+      "initial": 2,
+      "mutate": true
+    },
+    "hawkishness": {
+      "min": 0,
+      "max": 1,
+      "initial": 0.5,
+      "mutate": true
+    },
+    "hawkishnessInit": "Uniform",
+    "initialHawkFraction": 0.5,
+    "aggression": {
+      "min": 0,
+      "max": 1,
+      "initial": 0,
+      "mutate": true
+    },
+    "holdWeights": {
+      "min": -4,
+      "max": 4,
+      "initial": 0,
+      "mutate": true
+    },
+    "combatWeights": {
+      "min": -4,
+      "max": 4,
+      "initial": 0,
+      "mutate": true
+    },
+    "size": {
+      "min": 0.7,
+      "max": 2,
+      "initial": 1,
+      "mutate": true
+    },
+    "diet": {
+      "min": 0,
+      "max": 1,
+      "initial": 0,
+      "mutate": true
+    }
+  },
+  "energy": {
+    "baselineDrain": 0.05,
+    "moveCostCoeff": 0.01,
+    "senseCostCoeff": 0.0005
+  },
+  "reproduction": {
+    "threshold": 100,
+    "cost": 40,
+    "childOffset": 10
+  },
+  "mutation": {
+    "sigmaFraction": 0.05
+  },
+  "eating": {
+    "envelopFraction": 1.0,
+    "contestRange": 8,
+    "contestRequiresTarget": true,
+    "digestTicks": 10,
+    "plantTicksPerEnergy": 0,
+    "meatTicksPerEnergy": 0.5,
+    "restWhileDigesting": true
+  },
+  "contest": {
+    "enabled": true,
+    "mode": "physical",
+    "fightCost": 30,
+    "physical": {
+      "damagePerTick": 2,
+      "energyStrength": 1,
+      "retreatTicks": 5
+    }
+  },
+  "aggression": {
+    "enabled": true,
+    "range": 10,
+    "damagePerTick": 2,
+    "energyStrength": 1,
+    "killEnergyMultiplier": 1,
+    "attackCooldown": 5,
+    "fleeTicks": 10,
+    "spareDirectKin": true,
+    "killValue": "Body"
+  },
+  "logging": {
+    "interval": 10,
+    "contestLog": true,
+    "patchRadius": 350
+  },
+  "size": {
+    "enabled": true,
+    "strengthExponent": 1,
+    "metabolicExponent": 0.75
+  },
+  "diet": {
+    "enabled": true,
+    "shape": 2,
+    "huntingBonus": 3,
+    "minEfficiency": 0.05
+  },
+  "founders": {
+    "fraction": 0.1,
+    "genes": {
+      "diet": 1,
+      "aggression": 1,
+      "size": 1.8,
+      "c_bias": 4
+    }
+  }
+}

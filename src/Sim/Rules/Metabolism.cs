@@ -33,5 +33,8 @@ internal static class Metabolism
         organism.Age++;
         if (organism.Energy <= 0)
             world.Kill(organism, DeathCause.Starvation);
+        // organism.backgroundMortality: one draw per organism per tick, only when it is on (bit-identical when off).
+        else if (world.Config.Organism.BackgroundMortality > 0 && world.Rng.Chance(world.Config.Organism.BackgroundMortality))
+            world.Kill(organism, DeathCause.Background);
     }
 }
