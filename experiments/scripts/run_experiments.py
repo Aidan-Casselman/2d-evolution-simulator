@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Run the project's headline experiments (E1-E9) and analyse them. One command reproduces every result.
+"""Do experiments E1 to E9 and S1 to S3, and analyze them. Use run_batch.py for E10 to E16.
 
     python experiments/scripts/run_experiments.py                 # all experiments, 30 seeds each
     python experiments/scripts/run_experiments.py E2 E3 --seeds 1-5 --out results/quick
 
-Experiments (each condition x every seed; see docs/decisions.md for the hypotheses):
+Hypotheses:
+
+  H1  The Hawk share goes to V/C.
+  H2  Evolving movement makes organisms fight less.
+  H3  Scarce food and clumped food increase the number of fights.
+  H4  A predator niche evolves.
+
+Experiments (each condition uses all the seeds):
 
   E1 validation   H1   Matrix Hawk-Dove, pure strategies, traits fixed. Uniform food vs 32 patches, starting
                        hawk share 10/50/90%. Expect the hawk share to converge to V/C = 0.667.

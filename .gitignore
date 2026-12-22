@@ -17,3 +17,6 @@ __pycache__/
 # Presentation drafts (kept locally)
 presentation/
 results_share.zip
+
+# Detailed results (kept locally)
+docs/results.md

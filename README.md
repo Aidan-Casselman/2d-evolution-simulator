@@ -6,10 +6,12 @@ Organisms live in a 2D arena with edges that wrap. They find food, fight for foo
 
 The physical fight mode has no payoff table. The analysis scripts measure the game that the organisms play. A second mode uses the textbook Hawk-Dove game. Use that mode only to validate the simulation.
 
-All design decisions and results are in [docs/decisions.md](docs/decisions.md). The reference list is in [docs/citations.md](docs/citations.md).
+The references are in [docs/citations.md](docs/citations.md).
 
 ## Contents
 
+- [How the model works](#how-the-model-works)
+- [Main results](#main-results)
 - [Requirements](#requirements)
 - [Project layout](#project-layout)
 - [Build and test](#build-and-test)
@@ -20,6 +22,45 @@ All design decisions and results are in [docs/decisions.md](docs/decisions.md). 
 - [Share the results](#share-the-results)
 - [Viewer](#viewer)
 - [Configuration](#configuration)
+
+## How the model works
+
+**World.** The standard arena is 2000 × 2000 units. Food grows in patches. A patch becomes empty, then a new patch appears at a different position.
+
+**Organisms.** Each organism has energy. It uses energy to live, to move and to sense. It dies when its energy is 0. When it has sufficient energy, it makes a child. The child gets the genes of its parent with small random changes.
+
+**Genes.** The genes set the speed, the sensing distance, the body size, the diet and the aggression. They also set the weights of the decision rules.
+
+**Food fights.** The first organism at a food item is the owner. The second organism is the intruder. In each tick, each organism holds or leaves. If the two organisms hold, they damage each other. If one organism leaves, the other organism eats.
+
+**Predation.** An organism can hunt other organisms. The prey fights or flees. The hunter eats the prey if it kills the prey.
+
+**Measurement.** The model does not contain a payoff table for these fights. The analysis finds the strategy of each organism from its genes. Then it calculates the mean payoff of each pair of strategies from the logs. These payoffs show which game the organisms play.
+
+## Main results
+
+| Experiment | Result |
+|---|---|
+| E1 | The Hawk share goes to 0.64 to 0.69. The theory predicts 0.667. |
+| E2 | Evolving movement, patch depletion and digestion have almost no effect when mutation is low. |
+| E3 | Predation increases the mean body size from 0.88 to 1.39. Large organisms are more aggressive. |
+| E4 | The food layout changes the game, but the food rate does not. Uniform food gives a prisoner's dilemma. Eight large patches give Hawk-Dove. |
+| E5 | No carnivores evolve in the original world. |
+| E6 | Doves cannot invade. Hawks do worse than a neutral group. Bourgeois invaders are not different from a neutral group. |
+| E7 | Species usually do not live together. Two or more species stay in 13 of 30 runs. |
+| E8 | Sexual reproduction decreases the mean aggression from 0.155 to 0.059. |
+| E9 | No recognition rule is clearly better than the rule of the residents. |
+| E10 | Ambush and hunting skill are not sufficient. Carnivores stay at 1% or less when kills do not create energy. |
+| E11 | Without an owner advantage, owners win in 15 runs and intruders win in 14 runs. With two times the damage, owners win in all 30 runs. |
+| E12 | Closed walls let the two halves have different conventions. Movement through gaps makes the halves more similar. |
+| E13 | Carnivores survive in 22 of 30 runs with realistic food, and in 30 of 30 runs with large plants. Hunters are there from the start. |
+| E14 | Islands that are far apart lose their carnivores more frequently. Large islands that are far apart become almost independent. |
+| E15 | Abundant food decreases fights and increases the number of Doves. Doves do not replace the other strategies. |
+| E16 | With large plants, carnivores increase with their prey, up to 21% of the population. With grass, their number decreases when the energy supply is highest. |
+| S1 | The game in food fights is near the limit between a prisoner's dilemma and Hawk-Dove. |
+| S2, S3 | The results for body size and diet stay almost the same when the parameters change. |
+
+E13 to E16 are exploratory. We selected their conditions after we saw earlier results.
 
 ## Requirements
 
@@ -45,7 +86,7 @@ All other Python scripts use only the standard library. On Windows, use `py` if 
 | `experiments/configs/` | The JSON configuration files |
 | `experiments/scripts/` | The scripts that do batches of runs and make summaries |
 | `analysis/` | The analysis scripts |
-| `docs/` | The design decisions, the results and the reference list |
+| `docs/` | The reference list |
 | `results/` | The output of the runs. Git ignores this folder. |
 
 ## Build and test
@@ -144,15 +185,9 @@ This batch compares the share of Hawks with the theoretical value V/C = 0.667:
 python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.json --name validation --seeds 1-20 --sweep food.patchCount=0,32
 ```
 
-An older validation used a 1000 × 1000 arena with 8 patches. Its results are in [docs/decisions.md](docs/decisions.md). To get those results again, add these options to a batch without the sweep:
-
-```
---set world.width=1000 --set world.height=1000 --set food.patchCount=8 --set food.spawnRate=1.5 --set food.maxFood=500 --set food.initialFood=200 --set organism.initialPopulation=100 --set organism.maxPopulation=1000
-```
-
 ## Experiments
 
-Each condition has 30 seeds. [docs/decisions.md](docs/decisions.md) gives the results of all experiments.
+Each condition has 30 seeds. Refer to [Main results](#main-results) for the results.
 
 ### Experiments E1 to E9 and S1 to S3
 
