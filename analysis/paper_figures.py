@@ -15,7 +15,7 @@ of a colour-blind-checked categorical palette, grey for references.
 
   validation    E1   hawk share converges to V/C from any start
   conventions   E11  owner advantage decides the convention
-  cycles        E13  one run's prey and hunter numbers over time
+  cycles        E13  prey and hunter numbers in one run (not in the paper)
   capacity      E16  carnivores and prey swings against plant energy
   islands       E14  carnivores and their turnover on islands
   abundance     E15  escalation under a population cap
@@ -105,7 +105,7 @@ def save(fig, out: Path, name: str):
 def validation(results: Path, out: Path):
     exp = results / "E1_validation"
     ess = json.loads(next(exp.glob("*/seed_*/summary.json")).read_text())["essPrediction"]
-    fig, axes = plt.subplots(1, 2, figsize=(COL, 1.75), sharey=True, gridspec_kw={"wspace": 0.12})
+    fig, axes = plt.subplots(1, 2, figsize=(COL, 1.55), sharey=True, gridspec_kw={"wspace": 0.12})
     for ax, (pc, title) in zip(axes, [("0", "uniform food"), ("32", "32 food patches")]):
         for slot, init in enumerate(("0.1", "0.5", "0.9")):
             t, m, c = series(exp / f"validation_hawkdove__food.patchCount-{pc}__genes.initialHawkFraction-{init}",
@@ -125,7 +125,7 @@ def conventions(results: Path, out: Path):
     a = json.loads((results / "E11_owner_advantage" / "attrition.json").read_text())["conditions"]
     rows = sorted(a.items(), key=lambda kv: float(kv[0].rsplit("-", 1)[1]))
     factors = [k.rsplit("-", 1)[1] for k, _ in rows]
-    fig, ax = plt.subplots(figsize=(COL, 1.85))
+    fig, ax = plt.subplots(figsize=(COL, 1.6))
     bottom = [0] * len(rows)
     for key, label, color, hatch in [("Bourgeois", "Bourgeois (owners win)", C1, ""),
                                      ("anti-Bourgeois", "anti-Bourgeois", C2, "////"),
@@ -160,7 +160,7 @@ def cycles(results: Path, out: Path):
     t = [int(r["tick"]) / 1000 for r in rows]
     h = [int(r["invaders"]) for r in rows]
     p = [int(r["population"]) - x for r, x in zip(rows, h)]
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL, 1.9), sharex=True, gridspec_kw={"hspace": 0.15})
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL, 1.6), sharex=True, gridspec_kw={"hspace": 0.15})
     a1.plot(t, p, color=C1)
     a1.set_ylabel("prey")
     a2.plot(t, h, color=C2, ls="--")
@@ -173,7 +173,7 @@ def cycles(results: Path, out: Path):
 
 def capacity(results: Path, out: Path):
     data = json.loads((results / "E16_carrying_capacity" / "capacity.json").read_text())
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(COL, 2.9), sharex=True, gridspec_kw={"hspace": 0.18})
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(COL, 2.35), sharex=True, gridspec_kw={"hspace": 0.18})
     for slot, (world, label) in enumerate([("big", "big plants"), ("grass", "grass")]):
         conds = sorted((rs for k, rs in data.items() if k.split("__")[1].startswith(world + "_")),
                        key=lambda rs: rs[0]["plant_input"])
@@ -201,20 +201,20 @@ def islands(results: Path, out: Path):
     order = [("patches", "patches\n(control)"), ("large_near", "large\nnear"), ("large_far", "large\nfar"),
              ("small_near", "small\nnear"), ("small_far", "small\nfar")]
     get = {k: data[next(n for n in data if n.endswith("__" + k))]["runs"] for k, _ in order}
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(COL, 3.0), sharex=True, gridspec_kw={"hspace": 0.2})
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(COL, 2.1), sharex=True, gridspec_kw={"hspace": 0.2})
     share = [mean_ci([100 * r["carnivore_share"] for r in get[k]]) for k, _ in order]
     occ = [mean_ci([100 * r["occupied"] for r in get[k]]) for k, _ in order]
-    bars(ax1, [lbl for _, lbl in order], [("carnivore share of population", [s[0] for s in share], [s[1] for s in share]),
-                                         ("islands holding carnivores", [s[0] for s in occ], [s[1] for s in occ])], [0, 1])
+    bars(ax1, [lbl for _, lbl in order], [("carnivore share", [s[0] for s in share], [s[1] for s in share]),
+                                         ("islands with carnivores", [s[0] for s in occ], [s[1] for s in occ])], [0, 1])
     ax1.set_ylabel("% at the end")
-    ax1.set_ylim(0, 128)
+    ax1.set_ylim(0, 105)
     ax1.set_yticks([0, 25, 50, 75, 100])
-    ax1.legend(loc="upper center", ncol=2, columnspacing=1.0, handlelength=1.5)
+    ax1.legend(loc="lower center", bbox_to_anchor=(0.5, 0.97), ncol=2, columnspacing=1.5, handlelength=1.5)
     ext = [mean_ci([r["extinctions"] for r in get[k]]) for k, _ in order]
     col = [mean_ci([r["colonisations"] for r in get[k]]) for k, _ in order]
     bars(ax2, [lbl for _, lbl in order], [("local extinctions", [s[0] for s in ext], [s[1] for s in ext]),
                                          ("recolonisations", [s[0] for s in col], [s[1] for s in col])], [1, 0])
-    ax2.set_ylabel("per island per 10k ticks")
+    ax2.set_ylabel("per 10k ticks")
     ax2.legend(loc="upper left", handlelength=1.5)
     fig.align_ylabels((ax1, ax2))
     save(fig, out, "islands")
@@ -223,7 +223,7 @@ def islands(results: Path, out: Path):
 def abundance(results: Path, out: Path):
     cs = condition_summary(results / "E15_abundance")
     caps = [("cap4000", "none"), ("cap120", "120"), ("cap60", "60"), ("cap30", "30")]
-    fig, ax = plt.subplots(figsize=(COL, 1.8))
+    fig, ax = plt.subplots(figsize=(COL, 1.55))
     for slot, (shift, pc, label) in enumerate([(-0.05, "0", "uniform food"), (0.05, "8", "8 patches")]):
         names = [f"full__{c}__food.patchCount-{pc}" for c, _ in caps]
         points(ax, [i + shift for i in range(len(caps))], [num(cs[n], "late_mean_fight_tendency") for n in names],
