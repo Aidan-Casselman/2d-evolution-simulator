@@ -44,7 +44,7 @@ The references are in [docs/citations.md](docs/citations.md).
 | E1 | The Hawk share goes to 0.64 to 0.69. The theory predicts 0.667. |
 | E2 | Evolving movement, patch depletion and digestion have almost no effect when mutation is low. |
 | E3 | Predation increases the mean body size from 0.88 to 1.39. Large organisms are more aggressive. |
-| E4 | The food layout changes the game, but the food rate does not. Uniform food gives a prisoner's dilemma. Eight large patches give Hawk-Dove. |
+| E4 | The food layout changes the game, but the food rate does not. Uniform food gives a prisoner's dilemma. Eight rich patches give Hawk-Dove. |
 | E5 | No carnivores evolve in the original world. |
 | E6 | Doves cannot invade. Hawks do worse than a neutral group. Bourgeois invaders are not different from a neutral group. |
 | E7 | Species usually do not live together. Two or more species stay in 13 of 30 runs. |
@@ -235,12 +235,7 @@ We added these experiments after the presentation. `run_experiments.py` does not
 | E15 | Does abundant food help Doves? | `full.json` | 1-30 | `egta.py`, `gamemap.py` |
 | E16 | Does the energy supply limit predators? | `realistic.json` | 501-530 | `capacity.py` |
 
-The `batch.json` file in each results folder gives the full command. For example, this command does E11:
-
-```
-python experiments/scripts/run_batch.py experiments/configs/full.json --out results/final/E11_owner_advantage --seeds 1-30 --contest-log --set logging.interval=50 --set aggression.enabled=false --set size.enabled=false --sweep contest.physical.ownerDamageFactor=0.67,1,1.1,1.25,1.5,2,3
-python analysis/attrition.py results/final/E11_owner_advantage
-```
+The full commands are in [experiments/commands.md](experiments/commands.md).
 
 ## Analysis scripts
 
