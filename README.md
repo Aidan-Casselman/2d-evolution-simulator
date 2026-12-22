@@ -19,6 +19,7 @@ The references are in [docs/citations.md](docs/citations.md).
 - [Do a batch of runs](#do-a-batch-of-runs)
 - [Experiments](#experiments)
 - [Analysis scripts](#analysis-scripts)
+- [Make the paper results again](#make-the-paper-results-again)
 - [Share the results](#share-the-results)
 - [Viewer](#viewer)
 - [Configuration](#configuration)
@@ -280,6 +281,42 @@ These scripts read the contest log: `egta.py`, `gamemap.py`, `attrition.py`, `cy
 | Dove | Leaves as the owner and as the intruder |
 | Bourgeois | Holds only as the owner |
 | Anti-Bourgeois | Holds only as the intruder |
+
+## Make the paper results again
+
+1. Do E1 to E9 and S1 to S3. This command also analyzes them:
+
+   ```
+   python experiments/scripts/run_experiments.py
+   ```
+
+2. Do E10 to E16 with the commands in [experiments/commands.md](experiments/commands.md). Each command has its analysis script. For E15, also use the two commands for the game map.
+
+3. Install matplotlib:
+
+   ```
+   python -m pip install matplotlib
+   ```
+
+4. Draw the charts:
+
+   ```
+   python analysis/paper_figures.py
+   ```
+
+The script writes the charts to `paper/figures/` as PDF and PNG files. If an analysis file is missing, the script does not draw that chart and shows a message.
+
+It is not necessary to do all the experiments to draw the charts in the paper:
+
+| Chart in the paper | Experiment | Script to use first |
+|---|---|---|
+| Validation | E1 | None |
+| Owner advantage | E11 | `attrition.py` |
+| Carrying capacity | E16 | `capacity.py` |
+| Food islands | E14 | `islands.py` |
+| Abundant food | E15 | `summarize_batch.py` |
+
+The results of all experiments use more than 100 GB of disk space.
 
 ## Share the results
 

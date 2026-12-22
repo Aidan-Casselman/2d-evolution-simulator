@@ -156,6 +156,8 @@ def cycles(results: Path, out: Path):
         r = st.correlation(p[40:-lag], h[40 + lag:])
         if r > best_r:
             best, best_r = run, r
+    if best is None:  # no E13 results, or no run in which the hunters survive
+        raise FileNotFoundError(cond)
     rows = read_csv(best / "timeseries.csv")
     t = [int(r["tick"]) / 1000 for r in rows]
     h = [int(r["invaders"]) for r in rows]
