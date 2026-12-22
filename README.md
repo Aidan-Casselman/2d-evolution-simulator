@@ -1,210 +1,405 @@
 # 2D Evolution Simulator
 
-Agent-based evolutionary simulation for COMP 4116/5900 (Multiagent Systems). Organisms forage in a wrapping 2D arena, contest food in physical fights whose game structure is measured rather than assumed (a textbook Hawk-Dove mode is kept for validation), hunt and eat each other (predation, evolved through an aggression gene), reproduce asexually with mutation, and die by starvation, food fights or predation. Design and decisions: [docs/decisions.md](docs/decisions.md).
+This project is an agent-based simulation of evolution. We made it for COMP 4116/5900 (Multiagent Systems) at Carleton University.
 
-## Layout
+Organisms live in a 2D arena with edges that wrap. They find food, fight for food, hunt other organisms, and reproduce with mutation. Their bodies and their decision rules evolve.
 
-| Path | What |
+The physical fight mode has no payoff table. The analysis scripts measure the game that the organisms play. A second mode uses the textbook Hawk-Dove game. Use that mode only to validate the simulation.
+
+All design decisions and results are in [docs/decisions.md](docs/decisions.md). The reference list is in [docs/citations.md](docs/citations.md).
+
+## Contents
+
+- [Requirements](#requirements)
+- [Project layout](#project-layout)
+- [Build and test](#build-and-test)
+- [Do one run](#do-one-run)
+- [Do a batch of runs](#do-a-batch-of-runs)
+- [Experiments](#experiments)
+- [Analysis scripts](#analysis-scripts)
+- [Share the results](#share-the-results)
+- [Viewer](#viewer)
+- [Configuration](#configuration)
+
+## Requirements
+
+| Tool | Necessary for |
 |---|---|
-| `src/Sim/` | Simulation library (`net10.0`, no Godot). `Config/`, `Core/` (World, Organism, Genome, Step loop), `Rules/`, `Strategies/`, `Spatial/`, `Logging/` |
-| `src/Runner/` | Headless console app: config in, CSVs out |
-| `src/Viewer/` | Godot scripts that draw sim state |
-| `scenes/main.tscn` | Main Godot scene (the viewer) |
-| `tests/Sim.Tests/` | xunit tests for the Sim library |
-| `experiments/configs/` | One JSON config per experiment |
-| `results/` | Run output (gitignored) |
+| .NET 10 SDK | The simulation, the Runner and the C# tests |
+| Python 3.9 or later | The batch scripts and the analysis scripts |
+| Godot 4.7 (.NET version) | The viewer only |
+| matplotlib | `analysis/paper_figures.py` only |
 
-## Build
+All other Python scripts use only the standard library. On Windows, use `py` if the `python` command does not start Python.
 
-```
-dotnet build EvolutionSim.sln
-dotnet test EvolutionSim.sln                      # simulation tests (xUnit)
-python -m unittest discover -s tests/analysis     # analysis script tests (standard library only)
-```
+## Project layout
 
-## Headless run
+| Path | Contents |
+|---|---|
+| `src/Sim/` | The simulation library. It has no Godot references. |
+| `src/Runner/` | The console program. It reads a configuration file and writes the results. |
+| `src/Viewer/` | The Godot scripts that show the simulation |
+| `scenes/main.tscn` | The main Godot scene |
+| `tests/Sim.Tests/` | The C# tests (xUnit) |
+| `tests/analysis/` | The tests for the analysis scripts |
+| `experiments/configs/` | The JSON configuration files |
+| `experiments/scripts/` | The scripts that do batches of runs and make summaries |
+| `analysis/` | The analysis scripts |
+| `docs/` | The design decisions, the results and the reference list |
+| `results/` | The output of the runs. Git ignores this folder. |
+
+## Build and test
+
+Do all commands from the root folder of the repository.
+
+1. Build the solution:
+
+   ```
+   dotnet build EvolutionSim.sln
+   ```
+
+2. Do the C# tests:
+
+   ```
+   dotnet test EvolutionSim.sln
+   ```
+
+3. Do the tests for the analysis scripts:
+
+   ```
+   python -m unittest discover -s tests/analysis
+   ```
+
+## Do one run
 
 ```
 dotnet run --project src/Runner -c Release -- experiments/configs/default.json
 ```
 
-Options: `--seed N`, `--ticks N`, `--out DIR`, `--set section.key=value` (repeatable, any config value, e.g. `--set food.spawnRate=2 --set genes.hawkishnessInit=Binary`), `--contest-log`, `--quiet`. Output goes to `results/<config name>/seed_<seed>/`:
+| Option | Function |
+|---|---|
+| `--seed N` | Sets the random seed. |
+| `--ticks N` | Sets the length of the run. |
+| `--out DIR` | Sets the output folder. |
+| `--set section.key=value` | Changes one configuration value. You can use this option many times. |
+| `--contest-log` | Writes `contests.csv`. |
+| `--quiet` | Shows less text on the console. |
 
-- `timeseries.csv`: one row every `logging.interval` ticks (population, food, mean/sd of each gene, cumulative births and deaths by cause, contest counts). Deaths: `starvation_deaths`, and `killed_deaths` = `food_fight_deaths` + `predated_deaths` (eaten by a hunter) + `killed_by_prey_deaths` (hunter killed by the organism it attacked); `patches.csv` and `summary.json` have the same split
-- `patches.csv`: the same every interval, split per food patch, plus patch `-1` for everything outside all patches (`logging.patchLog`, on by default). An organism or event belongs to the nearest *active* patch, at its current position, within `logging.patchRadius` (100). With depletion on, a patch keeps its index when it respawns elsewhere (so its `x`/`y` change), and `active`/`remaining` show its state; dormant patches attract nothing.
-- `organisms.csv`: every living organism (position, energy, lineage, genes including hold/combat weights, patch, fight/foraging state) every `logging.snapshotInterval` ticks (500; 0 = off). For trait scatter plots and lineages.
-- `contests.csv`: one row per contest, including its patch (only with `logging.contestLog` or `--contest-log`)
-- `births.csv`: one row per organism when it is created (founders at tick 0) with its parent and full 14-gene genome; `deaths.csv`: one row per death with cause, age and number of children (`logging.lifeLog`, on by default). Together they give every organism's genome and lifetime, and complete lineages
-- `config.original.json`, `config.resolved.json`: the exact config used (overrides included), so the run can be regenerated
-- `summary.json`: final numbers, plus the V/C ESS prediction
+Each run is deterministic. The same configuration and the same seed always give the same result.
 
-## Batch runs
+The default output folder is `results/<config name>/seed_<seed>/`. The Runner writes these files:
 
-[experiments/scripts/run_batch.py](experiments/scripts/run_batch.py) builds the Runner once, then runs every (condition, seed) in parallel. It uses only the Python standard library.
+| File | Contents |
+|---|---|
+| `summary.json` | The final values and the totals for the run |
+| `timeseries.csv` | One row for each `logging.interval` ticks: population, food, gene means, births, deaths and contests |
+| `patches.csv` | The same type of data for each food patch. Patch `-1` is the area outside all patches. |
+| `organisms.csv` | All living organisms, at each `logging.snapshotInterval` ticks |
+| `births.csv` | One row for each new organism, with its parent and its genes |
+| `deaths.csv` | One row for each death, with the cause, the age and the number of children |
+| `contests.csv` | One row for each contest or attack. The contest log must be on. |
+| `config.original.json` | The configuration file that you gave |
+| `config.resolved.json` | The full configuration, with all changes. Use it to do the same run again. |
+
+`killed_deaths` is the sum of three causes: `food_fight_deaths`, `predated_deaths` and `killed_by_prey_deaths`. `starvation_deaths` is a different count. `summary.json` gives background deaths as `backgroundDeaths`.
+
+## Do a batch of runs
+
+[run_batch.py](experiments/scripts/run_batch.py) builds the Runner one time. Then it does the runs in parallel.
 
 ```
 python experiments/scripts/run_batch.py experiments/configs/default.json --name scarcity_clumping --seeds 1-30 --sweep food.patchCount=0,32 --sweep food.spawnRate=2,3,4
 ```
 
-- `--sweep key=v1,v2,...` (repeatable): every combination becomes a condition. `--set key=value` applies to all runs.
-- Output: `results/<name>/<condition>/seed_<n>/`, plus `batch_summary.csv` (one row per run, every `summary.json` field and the sweep values) and `batch.json` (command, git commit, seeds, conditions).
-- Re-running the same command skips runs that already have a `summary.json`, so an interrupted batch resumes. `--force` redoes them. `--jobs N` limits parallelism (default: all cores).
+| Option | Function |
+|---|---|
+| `--name NAME` | Writes the output to `results/NAME/`. |
+| `--out DIR` | Writes the output to a different folder. |
+| `--seeds 1-30` | Sets the seeds. Each condition uses all the seeds. |
+| `--sweep key=v1,v2` | Makes one condition for each value. Two sweeps make all combinations. |
+| `--variant label:key=value,key=value` | Makes one condition with a name. |
+| `--set key=value` | Changes one value in all conditions. |
+| `--contest-log` | Writes `contests.csv` for each run. |
+| `--jobs N` | Sets the number of parallel runs. The default is the number of CPU cores. |
+| `--force` | Does completed runs again. |
+| `--no-build` | Does not build the Runner. |
+| `--no-gzip` | Does not compress the large logs. |
+| `--configuration Debug` | Uses the Debug build. |
 
-Validation (matrix mode, pure Hawks and Doves, no mutation; compare the hawk share to V/C ≈ 0.667):
+The output folder contains these items:
+
+- `batch.json`: the command, the Git commit, the seeds and the conditions.
+- `batch_summary.csv`: one row for each run.
+- `<condition>/seed_<n>/`: the output of each run.
+
+If a batch stops before the end, use the same command again. The script ignores the runs that are complete.
+
+Windows Smart App Control can block a new Release build. If this occurs, add `--configuration Debug`. The Debug build is slower, but its results are the same.
+
+### Validate the simulation
+
+This batch compares the share of Hawks with the theoretical value V/C = 0.667:
 
 ```
 python experiments/scripts/run_batch.py experiments/configs/validation_hawkdove.json --name validation --seeds 1-20 --sweep food.patchCount=0,32
 ```
 
-The validation result in [docs/decisions.md](docs/decisions.md) (0.665-0.675) was measured in the original 1000×1000 world with 8 patches. The config now inherits the 2000×2000 defaults; add `--set world.width=1000 --set world.height=1000 --set food.patchCount=8 --set food.spawnRate=1.5 --set food.maxFood=500 --set food.initialFood=200 --set organism.initialPopulation=100 --set organism.maxPopulation=1000` to reproduce it exactly.
+An older validation used a 1000 × 1000 arena with 8 patches. Its results are in [docs/decisions.md](docs/decisions.md). To get those results again, add these options to a batch without the sweep:
 
-## Headline experiments
+```
+--set world.width=1000 --set world.height=1000 --set food.patchCount=8 --set food.spawnRate=1.5 --set food.maxFood=500 --set food.initialFood=200 --set organism.initialPopulation=100 --set organism.maxPopulation=1000
+```
 
-[experiments/scripts/run_experiments.py](experiments/scripts/run_experiments.py) runs the experiments behind the paper and analyses each one. One command reproduces every result (30 seeds per condition, about 2 GB of compressed logs under `results/final/` for E1-E8, plus the sensitivity analysis S1-S3 below):
+## Experiments
+
+Each condition has 30 seeds. [docs/decisions.md](docs/decisions.md) gives the results of all experiments.
+
+### Experiments E1 to E9 and S1 to S3
+
+[run_experiments.py](experiments/scripts/run_experiments.py) does these experiments and analyzes them:
 
 ```
 python experiments/scripts/run_experiments.py
 ```
 
-| | Tests | Config | Conditions |
+To do only some experiments, give their names:
+
+```
+python experiments/scripts/run_experiments.py E2 E3 --seeds 1-5 --out results/quick
+```
+
+| Name | Question | Configuration | Conditions |
 |---|---|---|---|
-| E1 validation | H1 | `validation_hawkdove.json` | uniform vs 32 patches × starting hawk share 10/50/90% |
-| E2 ablation | H2 | `ablation_matrix.json` (matrix contests, evolving hawkishness, nothing else) | baseline, + evolving speed and sensing, + patch depletion, + digestion pause, all three |
-| E2b ablation | H2 | `ablation_matrix.json` with 1% mutation and founders at V/C | same five conditions as E2 |
-| E2c ablation | H2 | as E2b, but only hawkishness at 1% (`genes.hawkishness.sigmaFraction`); speed and sensing keep 5% | same five conditions |
-| E3 ladder | H4 | `full.json` (physical contests, predation, body size) | physical only, + predation, + size, + both |
-| E4 environment | H3 | `full.json` | food spawn rate 1.5 / 3 / 4.5 × uniform / 8 / 32 patches |
-| E5 diet | H4 | `full.json` + `diet.enabled` | herbivore founders, generalist founders, convex trade-off, diet without size |
-| E5b diet | H4 | as E5 with `aggression.killValue=Prey` (energy-conserving) | meat efficiency 0.5 / 0.8 / 1 × herbivore or generalist founders |
-| E6 invasion | ESS | `full.json` + `invasion.enabled` (an addition; no other result changes) | 5% invaders at tick 10,000: neutral, Hawk, Dove, Bourgeois (physical world); neutral, carnivore (diet world) |
-| E7 species | H4 | `species.json` (`full.json` + tag-based species, 4 founder species) | species off, species on, strict (no starvation override), one founder species, diet world with species off / on |
-| E8 sex | H4 | `sexual.json` (`species.json` + obligate sex between organisms with tags within 0.05) | asexual, sexual, facultative (fission after 200 ticks without a mate), one founder species, open mating (any tag), and asexual / sexual without species |
-| E9 tag invasion | ESS | `species.json` + `invasion.enabled` | 5% invaders at tick 10,000: neutral; hunters (aggression 0.5) with the residents' evolved rule (tolerance 0.11, hunger 0.17), attack anyone (tolerance 0), never eat kin (hunger 0), eat kin whenever hungry (hunger 1); big aggressive hunters (size 1.8, aggression 0.8); residents that never spare anyone (tolerance fixed at 0) invaded by restrained hunters; the big hunters under obligate sex |
-| S1 sensitivity | E3 game | `full.json`, no predation, no size | baseline + one parameter at a time at half and double its default (9 parameters) |
-| S2 sensitivity | H4 | `full.json` | as S1, plus predation damage, kill value and the two size exponents (13 parameters) |
-| S3 sensitivity | H4 | `full.json` + diet, energy-conserving kills, generalist founders | as S1, plus predation damage, size exponents and diet shape (13 parameters) |
+| E1 | Does the Hawk share go to V/C? | `validation_hawkdove.json` | Uniform food or 32 patches, with 10, 50 or 90% Hawks at the start |
+| E2 | Which mechanism changes the Hawk share? | `ablation_matrix.json` | Baseline, evolving speed and sensing, patch depletion, digestion pause, all three |
+| E2b | The same question, with 1% mutation | `ablation_matrix.json` | The same as E2. All founders start at V/C. |
+| E2c | The same question, with 1% mutation for hawkishness only | `ablation_matrix.json` | The same as E2b. Speed and sensing keep 5% mutation. |
+| E3 | What do predation and body size change? | `full.json` | Food fights only, then predation, then body size, then both |
+| E4 | Which environment gives which game? | `full.json` | Food rate 1.5, 3 or 4.5, with uniform food, 8 patches or 32 patches |
+| E5 | Do carnivores evolve? | `full.json` with diet | Herbivore founders, generalist founders, a convex trade-off, no body size |
+| E5b | Do carnivores evolve if a kill does not create energy? | `full.json` with diet | Meat efficiency 0.5, 0.8 or 1, with herbivore or generalist founders |
+| E6 | Can a rare strategy invade? | `full.json` with invasion | 5% invaders at tick 10,000: neutral, Hawk, Dove, Bourgeois, carnivore |
+| E7 | Can species live together? | `species.json` | Species off, on, strict, one founder species, and the diet world |
+| E8 | What does sexual reproduction change? | `sexual.json` | Asexual, sexual, facultative, one founder species, open mating, and no species |
+| E9 | Can a different recognition rule invade? | `species.json` with invasion | Invaders with different tolerance, hunger, size and aggression |
+| S1 | Is the game the same with different parameters? | `full.json`, food fights only | One parameter at a time, at half and at two times its default |
+| S2 | Is the result for body size the same? | `full.json` | The same as S1, with the predation and size parameters |
+| S3 | Is the result for diet the same? | `full.json` with diet | The same as S1, with the predation, size and diet parameters |
 
-Each experiment folder gets `summary.txt` (traits, deaths by cause and contest counts per condition, with 95% CIs), `egta.txt` / `egta.json` (the game analysis below) `invasion.txt` for invasion experiments ([analysis/invasion.py](analysis/invasion.py): invader share over time, how often the lineage persists or spreads, and the difference from a neutral control; when the invaders carry changed genes, also those genes' means in the invader lineage and in the residents at the end, and the share of carriers of the invader values against the neutral background, which still tracks the strategy under sex, where lineage follows only one parent; `--compare A=B` compares two conditions directly, which E9 uses to compare each tag strategy with a hunter that has the residents' rule) and `niche.txt` / `niche.json` ([analysis/niche.py](analysis/niche.py): diet specialisation into herbivores and carnivores, and the size/aggression/diet correlations that show whether hunters are a distinct kind of organism), for E4 `gamemap.txt` / `gamemap.json` / `gamemap.svg` ([analysis/gamemap.py](analysis/gamemap.py): which food-fight game appears under each food rate × clumping condition, with P(hold), realised population density, and P − S pooled over every row and column), and for E7 and E8 `species.txt` / `species.json` ([analysis/species.py](analysis/species.py): how many species coexist and for how long, evolved tolerance and hunger, the share of attacks on recognised kin, and how much of the variation in size, aggression and diet is explained by species), and for E3, E4 and S1 `attrition.txt` / `attrition.json` / `attrition_*.svg` ([analysis/attrition.py](analysis/attrition.py): the physical food fights read as a war of attrition, see below) and `cycles.txt` / `cycles.json` / `cycles.svg` ([analysis/cycles.py](analysis/cycles.py): whether the four fight strategies form a rock-paper-scissors cycle, see below). Pass experiment names to run a subset, e.g. `run_experiments.py E2 E3 --seeds 1-5`. `run_batch.py` also takes `--variant label:key=value,...` for named conditions that are not a full cross-product, and gzips the large logs after each run (`--no-gzip` to keep them plain). If Windows Smart App Control blocks a freshly built Release Runner ("An Application Control policy has blocked this file"), add `--configuration Debug` to `run_experiments.py` or `run_batch.py`: slower, but the output is identical.
+### Experiments E10 to E16
 
-## Sensitivity analysis
+We added these experiments after the presentation. `run_experiments.py` does not include them. Use `run_batch.py`, then use the analysis script in the table.
 
-Every number in the model (food value, metabolic costs, damage, reproduction threshold, mutation rate, ...) was chosen by us, so S1-S3 check that the headline conclusions do not depend on those choices. Each holds one world fixed and changes a single parameter at a time to half and double its default (the size exponents use plausible ranges instead: metabolic 0.5 / 1, strength 0.5 / 2), 30 seeds per value:
+| Name | Question | Configuration | Seeds | Analysis script |
+|---|---|---|---|---|
+| E10, E10b, E10c | Which advantages help predators? | `full.json` with diet | 1-30 | `viability.py` |
+| E11 | Does an owner advantage select the convention? | `full.json`, food fights only | 1-30 | `attrition.py` |
+| E12 | Do walls keep conventions apart? | `walls.json` | 1-30 | `walls.py` |
+| E13, E13b | Do carnivores survive with realistic food? | `realistic.json` | 301-330, 401-430 | `realistic.py` |
+| E14 | What do food islands change? | `islands.json` | 601-630 | `islands.py` |
+| E15 | Does abundant food help Doves? | `full.json` | 1-30 | `egta.py`, `gamemap.py` |
+| E16 | Does the energy supply limit predators? | `realistic.json` | 501-530 | `capacity.py` |
 
-```
-python experiments/scripts/run_experiments.py S1 S2 S3      # 73 conditions x 30 seeds, about 25 minutes
-```
-
-[analysis/sensitivity.py](analysis/sensitivity.py) then reports, per world, every outcome metric for every perturbation (marked `*` where the 95% CI of the difference from baseline excludes 0), whether each headline conclusion still holds (`holds` / `fails` when the 95% CI is clearly on one side of the criterion, `holds?` / `fails?` when only the mean is), where each conclusion breaks, and which parameters move each metric most. It writes `sensitivity.txt`, `sensitivity.json` and tornado charts (`sensitivity_<metric>.svg`). The conclusions tested:
-
-| World | Conclusion | Criterion |
-|---|---|---|
-| S1 physical fights only | Food fights are a prisoner's dilemma | EGTA's Hawk/Dove sub-game classification |
-| S2 full model | With predation, bodies grow | mean late size > 1 (the founders' size; without predation it shrinks) |
-| S2 full model | Hunters are the larger organisms | size~aggression correlation within populations > 0 |
-| S3 diet world | No carnivore niche | carnivores (diet > 0.8) < 5% |
-| S3 diet world | Populations stay herbivorous | mean diet < 0.2 |
-
-## Analysis: which game are they playing?
-
-[analysis/egta.py](analysis/egta.py) runs an empirical game-theoretic analysis on a batch or a single run (standard library only). It needs the contest log, so run batches with `--contest-log`:
+The `batch.json` file in each results folder gives the full command. For example, this command does E11:
 
 ```
-python experiments/scripts/run_batch.py experiments/configs/default.json --name egta_default --seeds 1-30 --set ticks=10000 --contest-log
-python analysis/egta.py results/egta_default
+python experiments/scripts/run_batch.py experiments/configs/full.json --out results/final/E11_owner_advantage --seeds 1-30 --contest-log --set logging.interval=50 --set aggression.enabled=false --set size.enabled=false --sweep contest.physical.ownerDamageFactor=0.67,1,1.1,1.25,1.5,2,3
+python analysis/attrition.py results/final/E11_owner_advantage
 ```
 
-Every organism is typed from its genome (`births.csv`): in physical mode as Hawk, Dove, Bourgeois (holds only as owner) or anti-Bourgeois (holds only as intruder), from P(hold) in an even fight; in matrix mode as Hawk or Dove. For each condition it prints the payoff and death-probability matrix between types (mean over seeds with 95% CI), classifies the Hawk/Dove sub-game by payoff ordering (Hawk-Dove, prisoner's dilemma, stag hunt, harmony, deadlock, flagged when CIs make it ambiguous), lists pure ESS and the replicator-dynamics end state of the full type game next to the type frequencies that actually evolved, and gives an attacker × defender bimatrix for predation. Results also go to `egta.json`. On the matrix-mode validation config it recovers T = 20, R = 10, S = 0, P = -5, Hawk-Dove, equilibrium 0.667.
+## Analysis scripts
 
-## Analysis: fights as a war of attrition
-
-A physical food fight is a war of attrition: each round both fighters hold or leave, and while both hold each takes damage. [analysis/attrition.py](analysis/attrition.py) checks the war of attrition's textbook predictions against the logged fights (contest log needed, as for egta.py; standard library only):
+Give each script the path of a batch folder. For example:
 
 ```
-python analysis/attrition.py results/final/S1_sensitivity_physical
+python analysis/egta.py results/final/E4_environment
 ```
 
-For each condition (mean ± 95% CI over seeds) it reports:
+The first lines of each script give its method, its options and its output.
 
-- **Persistence.** The evolved P(hold) at an even fight against the ESS p* = V/(V+c), where V is the food value and c the damage per round. It also gives the extra cost per round k that the organisms behave as if they pay (V(1−p)/p − c), the realised cost per round (damage plus deaths), and one k fitted to every condition when the batch varies V or c.
-- **No sunk costs.** The ESS is memoryless, so its quit rate is constant. The script compares the hazard that a decision ends the fight in round k (fights ended by a death are censored) with the hazard the fighters' own evolved rules predict with their duration weight set to 0. A falling population hazard counts as a sunk-cost effect only if it falls faster than that, because persistent pairs are the ones still fighting late.
-- **Rent dissipation.** R = (value − net gain of both fighters) / value, split into food left unclaimed, damage and deaths. The symmetric ESS predicts R = 1.
-- **Ownership conventions.** Each run is classified Bourgeois (owners win > 60% of decided fights), anti-Bourgeois (< 40%) or none. A mean over runs would average the two conventions away. Convention strength is then correlated with what fights cost.
-- **Assessment.** A Taylor & Elwood regression of fight length on the winner's and loser's energy, the share won by the fighter with more energy, and the evolved own- and opponent-energy weights.
+| Script | Function |
+|---|---|
+| `egta.py` | Measures the payoffs between the strategy types and identifies the game. |
+| `gamemap.py` | Shows the game for each environment. Use `egta.py` and `summarize_batch.py` first. |
+| `attrition.py` | Compares the food fights with the theory of the war of attrition. It also finds the ownership convention of each run. |
+| `cycles.py` | Looks for rock-paper-scissors cycles between the strategies. |
+| `invasion.py` | Shows if a rare strategy spreads, stays or dies out. |
+| `invasion_conventions.py` | Shows if the convention of the residents changes the result of an invasion. |
+| `niche.py` | Looks for different roles, such as hunters, grazers and carnivores. |
+| `species.py` | Shows how many species live together and how different they are. |
+| `sensitivity.py` | Shows if each conclusion stays the same when a parameter changes. |
+| `viability.py` | Shows which factors help carnivores (E10). |
+| `walls.py` | Compares the conventions in the two halves of the arena (E12). |
+| `realistic.py` | Shows if carnivores survive and how each diet group lives (E13). |
+| `islands.py` | Compares the islands and counts local extinctions (E14). |
+| `capacity.py` | Compares the number of carnivores with the energy supply (E16). |
+| `figures.py` | Draws the figures for E1 to E6 as SVG files. |
+| `paper_figures.py` | Draws the figures for the paper as PDF and PNG files. |
 
-Two self-checks should read about 0 and 1:
+`experiments/scripts/summarize_batch.py` writes the mean of each trait and the causes of death for each condition. It also writes `condition_summary.csv`.
 
-- the damage left in fights with no exchange (tests the metabolism formula);
-- observed/expected endings under the fighters' full rules (tests the hold rule and the energy path).
+These scripts read the contest log: `egta.py`, `gamemap.py`, `attrition.py`, `cycles.py`, `invasion_conventions.py`, `walls.py` and `islands.py`. The contest log is off in `default.json` and `uniform_food.json`. Use `--contest-log` with these two files.
 
-Figures:
+### Strategy types
 
-- `attrition_persistence.svg`: P(hold) against V/c with the ESS curves (only when the batch varies V or c).
-- `attrition_hazard.svg`: hazard by round, observed against memoryless.
-- `attrition_conventions.svg`: every run's convention, and convention strength against dissipation.
+`egta.py` finds the type of each organism from its genes. It uses the probability that the organism holds in an even fight.
 
-`--reference` picks the condition shown in the single-condition panels. By default that is one named `baseline`, else the batch's default condition from `batch.json`.
+| Type | Behavior |
+|---|---|
+| Hawk | Holds as the owner and as the intruder |
+| Dove | Leaves as the owner and as the intruder |
+| Bourgeois | Holds only as the owner |
+| Anti-Bourgeois | Holds only as the intruder |
 
-## Analysis: is there a rock-paper-scissors cycle?
+## Share the results
 
-[analysis/cycles.py](analysis/cycles.py) checks whether the Hawk / Dove / Bourgeois / anti-Bourgeois game from egta.py is intransitive: does one type beat a second, the second a third, and the third the first, so that the population cycles instead of settling? It uses the same runs, typing and payoff cells as egta.py (standard library only):
+The full `results` folder is larger than 100 GB. [pack_results.py](experiments/scripts/pack_results.py) makes a small ZIP file without the large logs:
 
 ```
-python analysis/cycles.py results/final/S1_sensitivity_physical
+python experiments/scripts/pack_results.py
 ```
 
-For each condition it reports:
+The ZIP file contains the summaries, the analysis output, and the configuration and time series of each run. These files are sufficient to draw all the figures for the paper.
 
-- **Invasion advantages.** adv(i, j) = E(i, j) − E(j, j): how much better a rare type i does in a population of j than the residents. Computed per run as a paired difference, then mean ± 95% CI over seeds. Replicator dynamics depend only on these differences.
-- **Pairs.** Each pair of types is classified as one dominating the other, coexisting (each invades the other) or bistable (neither invades: whichever is common wins), with bootstrap support over resampled seeds.
-- **Cycles.** Cyclic dominance is a directed loop of "dominates" among 3 or 4 types, with its bootstrap support. For a 3-type loop, the sign of the determinant says whether the replicator dynamics spiral in to a stable mix or out to the edges (Zeeman 1980). Also reported: the best-response path, and where the replicator dynamics of the full game end from 20 random starts (and whether any keep oscillating).
-- **Observed rotation.** For every triple of types, how fast the composition of the living population (rebuilt from `births.csv` and `deaths.csv` every 50 ticks) turns around its mean, in turns per 1000 ticks. Noise and drift give 0 on average; a real cycle gives a consistent sign. A simulated rock-paper-scissors population with similar turnover rotates at about 0.1 (weak selection) to 0.3 (strong selection).
+The script reads `results/final` and `results/figures`. If some experiments are in a different folder, use `--folders` to add that folder.
 
-The figure `cycles.svg` shows who beats whom in the reference condition, and the outcome of every pair in every condition. `--reference` works as in attrition.py.
-
-## Neighbour lookups
-
-`spatial.index` is `Grid` (default) or `BruteForce`; `spatial.cellSize` (75) only affects speed. Both give identical runs (tested), so `BruteForce` is there as a reference.
+To use the ZIP file, extract it in the root folder of the repository.
 
 ## Viewer
 
-Open the project in Godot 4 (.NET), build, and press Play. It loads `experiments/configs/default.json` (change `ConfigPath` on the `Main` node to use another config).
+1. Open the project in Godot.
+2. Build the project.
+3. Start the project.
+4. Select a configuration in the setup panel.
 
-| Key | Action |
+The viewer opens `experiments/configs/default.json` first. To change this file, set `ConfigPath` on the `Main` node.
+
+| Control | Function |
 |---|---|
-| Space | Pause / resume |
-| `.` | Step one tick (pauses) |
-| `+` / `-` | Faster / slower |
-| R / N | Reset with the same seed / next seed |
-| Left click / Esc | Select an organism / deselect |
-| V / P / G / H | Toggle sensing circles / food patches / graph / help |
-| K | Toggle combat visuals: damage flashes, death markers, and with predation on, red chase lines (hunter to prey, lingering after an attack) and hunter outlines |
-| Wheel, right or middle drag, WASD | Zoom, pan |
-| F | Fit arena to window |
-| C | With species on: colour by species (tag hue, the default) or by fight tendency |
+| Space | Pauses the simulation or continues it. |
+| `.` | Does one tick, then pauses. |
+| `+` and `-` | Change the speed. |
+| R | Starts again with the same seed. |
+| N | Starts again with the next seed. |
+| Left click | Selects an organism. |
+| Esc | Clears the selection. |
+| V | Shows or hides the sensing circles. |
+| P | Shows or hides the food patches. |
+| G | Shows or hides the graph. |
+| K | Shows or hides the combat marks. |
+| C | Changes the colors between species and fight behavior. Species must be on. |
+| H | Shows or hides the help text. |
+| O | Shows or hides all the text and panels. |
+| F | Fits the arena in the window. |
+| F11 | Changes between the window and the full screen. |
+| Mouse wheel | Changes the zoom. |
+| Right drag, middle drag, WASD or arrow keys | Move the view. |
 
-With sex on, a pink line joins an organism that is ready to mate to the mate it is heading for, and the HUD shows sexual and fallback births and how many organisms are waiting for a mate.
+### Colors and marks
 
-Organisms are coloured blue to red by how likely they are to fight: hawkishness in matrix mode, P(hold) at the start of an even fight in physical mode. Expanding rings mark contests: in matrix mode orange Hawk-Hawk, yellow Hawk-Dove, cyan Dove-Dove; in physical mode a pulsing orange ring marks a food fight in progress, and when it ends orange means someone died, yellow one left, cyan both left. An organism that takes damage flashes white with a red rim. Every death leaves an X for about a second: red = eaten by a hunter, red inside a ring = hunter killed by its prey, orange = food fight, small grey = starvation. The selected organism shows its sensing radius, its eat radius, and a line to its target food (or prey).
+Blue organisms usually leave a fight. Red organisms usually hold.
 
-## Configs
+| Mark | Meaning |
+|---|---|
+| Orange ring that pulses | A food fight is in progress (physical mode). |
+| Orange ring at the end of a fight | An organism died. |
+| Yellow ring at the end of a fight | One organism left. |
+| Cyan ring at the end of a fight | The two organisms left. |
+| White flash with a red edge | The organism took damage. |
+| Red line | A hunter follows or attacks its prey. |
+| Thin red outline | The aggression gene is 0.2 or more. |
+| Red X | A hunter ate the organism. |
+| Red X in a ring | The prey killed the hunter. |
+| Orange X | The organism died in a food fight. |
+| Small gray X | The organism starved. |
+| Pink line | The organism moves to a mate. |
 
-Any key left out of a config JSON keeps its default from `SimConfig.cs`, including keys inside nested sections. Unknown keys are an error, so typos fail loudly.
+In matrix mode, an orange ring is Hawk against Hawk. A yellow ring is Hawk against Dove. A cyan ring is Dove against Dove.
 
-Notable knobs beyond the decisions doc:
+## Configuration
 
-- World scale: the built-in defaults are a 2000×2000 arena with 32 patches and `food.spawnRate` 6 (4× the original 1000×1000 area and food, same density), and 200 starting organisms (originally 100). default.json lowers `food.spawnRate` to 3 because depletion and digestion are on.
-- `food.depletion`: patches yield `capacity` items, go dormant for `respawnDelay` ticks, then reappear somewhere random (`staggerStart` desynchronises them). On in default.json.
-- `eating.digestTicks`: after eating, an organism ignores food for this many ticks (0 = off; 10 in default.json).
-- `eating.envelopFraction`: how far an organism must cover food before eating it. 0 = touching, 0.5 = edge reaches the food's centre, 1 = fully enveloped (default).
-- `eating.contestRange`, `eating.contestRequiresTarget`: who counts as "also at the food" when someone eats it.
-- `aggression.enabled`: predation (on in default.json). The `aggression` gene sets how strongly an organism prefers hunting other organisms over food; attacked organisms fight back or flee using evolved `combatWeights`; a kill is worth `killEnergyMultiplier` food items. In the viewer, pure red is reserved for predation: a red line from hunter to prey (lingers through chases), red death markers, and a thin red outline on genomes with aggression >= 0.2.
-- `contest.mode`: `physical` (default.json: multi-tick fights, evolved hold-or-leave weights, no payoff table) or `matrix` (textbook Hawk-Dove, for validation; the built-in default). Physical-mode tuning lives in `contest.physical` and the weight range in `genes.holdWeights`.
-- `size.enabled`: evolvable body size (gene `genes.size`, 0.7–2, 1 = the standard organism; off by default, and runs with it off are bit-identical to before). Radius scales with size, so bigger bodies envelop food and reach prey from further; damage dealt is multiplied by (own size / opponent size)^`size.strengthExponent` (1); a kill is worth the prey's size times as much. Costs: baseline metabolism × size^`size.metabolicExponent` (0.75, Kleiber), movement cost × size, and reproduction threshold and cost × size. All of it lives in `src/Sim/Rules/BodySize.cs`.
-- `diet.enabled`: evolvable diet (gene `genes.diet`, 0 = herbivore, 1 = carnivore; off by default, bit-identical when off). Energy from a food item is multiplied by (1 − diet)^`diet.shape` and energy from a kill by diet^`diet.shape` (shape 1 = linear trade-off; > 1 favours specialists). Lives in `src/Sim/Rules/Diet.cs`.
-- `aggression.killValue`: `Fixed` (default: a kill is worth `killEnergyMultiplier` × food value × prey size) or `Prey` (energy-conserving: `killEnergyMultiplier`, an efficiency ≤ 1, × what the prey actually held, i.e. its energy when the attack began plus the reproduction cost of its body), so a well-fed or large prey is worth more but a kill never creates energy (a test checks this on every kill).
-- `invasion.enabled`: invasion test (off by default, bit-identical when off). At `invasion.tick`, adds `invasion.fraction` × the population as invaders that copy random residents with only `invasion.genes` changed (gene names as in `births.csv`, e.g. `--set invasion.genes.h_owner=4`). Invaders and their descendants carry `lineage` 1 in `births.csv` and `organisms.csv`; `timeseries.csv` counts them in `invaders`. With no genes set, the invaders are a neutral control.
-- `species.enabled`: tag-based species recognition (off by default, bit-identical when off; `species.json` turns it on). Every organism carries a heritable `tag` on the circle [0, 1) (mutation wraps round, `genes.tag.sigmaFraction` 0.005), a `tolerance` gene (0–0.5) and a `hunger` gene (0–1). A hunter will not pick as prey anyone whose tag is within its own tolerance of its tag (recognition is one-sided), unless it is starving: energy below hunger × its reproduction threshold. `species.founderSpecies` k > 0 starts founders on k evenly spaced tags (0 = random tags). Species are counted as tag clusters: sorted tags split where the gap exceeds `species.clusterGap` (0.03), and a cluster counts once it has `species.minSpeciesSize` (5) members. `timeseries.csv` adds `species_count`, tolerance and hunger, and `attacks_within_species` / `within_species_kills` (attacks on prey within the hunter's tolerance, i.e. recognised kin). Lives in `src/Sim/Rules/Species.cs`.
-- `sex.enabled`: sexual reproduction (off by default, bit-identical when off; `sexual.json` turns it on). An organism at its reproduction threshold is ready to mate: it heads for the nearest ready organism it can see whose tag is within `sex.maxTagDistance` (0.05; with species off all tags are 0, so everyone is compatible), and two ready organisms within `sex.mateRange` (10) have one child. Each parent pays half its reproduction cost and gives the child a quarter of the rest, so two equal parents give exactly what a fission child gets. The child's genes are a uniform crossover of its parents' (each gene from either parent with probability 1/2), then mutated as usual. `sex.asexualFallbackTicks` > 0 lets an organism that has waited that long without a mate split asexually (0 = obligate sex). With sex on, an organism can store at most `sex.maxEnergyFactor` (1.5) × its reproduction threshold; surplus food is wasted (`energyWasted` in summary.json). Without it, organisms waiting for a mate pile up energy and a rich pair turns it into a burst of children. `births.csv` and `organisms.csv` add `mate_id` (the second parent); `timeseries.csv` adds `sexual_births`, `fallback_births` and `waiting_for_mate`. Lives in `src/Sim/Rules/Sex.cs`.
-- `genes.<gene>.sigmaFraction`: optional per-gene mutation rate (fraction of the gene's range), overriding `mutation.sigmaFraction`.
-- `genes.hawkishnessInit`: `Uniform`, `Fixed`, or `Binary` (pure strategies, with `initialHawkFraction`).
-- `genes.<gene>.mutate`: turn mutation off per gene.
+Each configuration file is a JSON file. If you do not give a key, the simulation uses the default value from [SimConfig.cs](src/Sim/Config/SimConfig.cs). An unknown key causes an error.
+
+| File | World |
+|---|---|
+| `default.json` | Physical fights and predation, with standard bodies |
+| `full.json` | Physical fights, predation and body size |
+| `species.json` | `full.json` with species |
+| `sexual.json` | `species.json` with sexual reproduction |
+| `walls.json` | Food fights only, with walls |
+| `realistic.json` | Realistic food, with 10% hunters at the start |
+| `islands.json` | Food islands, with large plants and 10% hunters at the start |
+| `uniform_food.json` | Uniform food |
+| `validation_hawkdove.json` | The textbook game with fixed strategies |
+| `ablation_matrix.json` | The textbook game with evolving hawkishness |
+
+Most mechanisms are off by default. When a mechanism is off, it does not change the results of a run.
+
+### Food and environment
+
+| Key | Function |
+|---|---|
+| `food.spawnRate` | The number of new food items for each tick |
+| `food.patchCount` | The number of food patches. The value 0 gives uniform food. |
+| `food.depletion` | A patch stops after `capacity` items. It starts again at a random position after `respawnDelay` ticks. |
+| `food.islands` | Puts all food on a grid of round islands. `grid` and `radius` set the layout. Depletion must be off. |
+| `walls` | Puts vertical walls in the arena. `gaps` and `gapWidth` set the openings. The value 0 for `gaps` closes the walls. |
+
+### Food fights and eating
+
+| Key | Function |
+|---|---|
+| `contest.mode` | `Physical` uses fights with evolved decisions. `Matrix` uses the textbook Hawk-Dove game. |
+| `contest.physical.ownerDamageFactor` | Multiplies the damage that the owner does. The value 1 gives no advantage. |
+| `eating.envelopFraction` | How much of the food an organism must cover before it can eat |
+| `eating.contestRange` | The distance from the food at which a second organism can start a contest |
+| `eating.digestTicks` | The number of ticks for which an organism ignores food after a meal |
+| `eating.plantTicksPerEnergy` | The added digestion time for each unit of plant energy |
+| `eating.meatTicksPerEnergy` | The added digestion time for each unit of meat energy |
+| `eating.restWhileDigesting` | An organism does not move while it digests. It does not pay the movement cost. |
+
+### Predation and diet
+
+| Key | Function |
+|---|---|
+| `aggression.enabled` | Lets organisms hunt other organisms. |
+| `aggression.killValue` | Sets the energy from a kill. Refer to the table below. |
+| `aggression.killEnergyMultiplier` | Multiplies the energy from a kill. |
+| `aggression.ambushHits` | The number of hits before the prey can react |
+| `aggression.oneShotSizeRatio` | A hunter kills immediately if it is this many times larger than its prey. |
+| `diet.enabled` | Adds the diet gene. The value 0 is a herbivore and the value 1 is a carnivore. |
+| `diet.shape` | The form of the trade-off between plants and meat. The value 1 is linear. |
+| `diet.huntingBonus` | Increases the attack damage of organisms that eat meat. |
+| `diet.minEfficiency` | An organism ignores food that it digests below this efficiency. |
+
+| `killValue` | Energy from a kill |
+|---|---|
+| `Fixed` | A fixed value for each prey size. This mode can create energy. |
+| `Prey` | The energy of the prey at the start of the attack, and the cost of its body |
+| `Body` | The energy that stays in the prey, the energy that the attack removed, and the energy that its parent paid for its body. This mode cannot create energy. |
+
+### Bodies and populations
+
+| Key | Function |
+|---|---|
+| `size.enabled` | Adds the body size gene. A large body does more damage, but it uses more energy. |
+| `organism.maxPopulation` | The maximum population. There are no births at this limit. |
+| `organism.maxEnergyFactor` | The maximum stored energy, as a multiple of the reproduction threshold. The value 0 gives no limit. |
+| `organism.backgroundMortality` | The probability of death for each tick, without a relation to food or fights |
+| `founders` | Gives different genes to a fraction of the founders. |
+| `invasion` | Adds invaders at a given tick. Without `genes`, the invaders are a neutral control. |
+| `species.enabled` | Adds tags. A hunter does not hunt organisms with a similar tag, unless it starves. |
+| `sex.enabled` | Two organisms with similar tags make one child. |
+
+### Genes
+
+| Key | Function |
+|---|---|
+| `genes.<gene>.mutate` | Sets mutation to on or off for one gene. |
+| `genes.<gene>.sigmaFraction` | Sets the mutation size for one gene. |
+| `mutation.sigmaFraction` | Sets the mutation size for all other genes. |
+| `genes.hawkishnessInit` | Sets the first hawkishness values: `Uniform`, `Fixed` or `Binary`. |
+
+### Neighbor search
+
+`spatial.index` can be `Grid` or `BruteForce`. The two methods give the same results. `Grid` is the default and is faster with many organisms.

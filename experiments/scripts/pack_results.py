@@ -8,11 +8,13 @@ What goes in (from results/final, plus results/figures):
     scripts (egta.json, attrition.json, walls.json, islands.json, capacity.json, gamemap.json, *.txt, *.svg, ...);
   - per run (seed_*/): summary.json, config.resolved.json and timeseries.csv.
 
-That is enough to read every number in docs/decisions.md and the paper, and to redraw every paper figure with
-analysis/paper_figures.py. Left out: the per-event logs in each run folder (contests, organisms snapshots, births,
-deaths, patches), which are what the analysis scripts read to produce the JSON files above. Rerunning those analysis
-scripts needs them: add them back with --include (e.g. --include contests.csv.gz), or rerun the batch, since every
-run is deterministic from its config.resolved.json.
+These files are sufficient to draw all the paper figures with analysis/paper_figures.py.
+
+The ZIP file does not contain the large logs of each run: contests, organisms, births, deaths and patches. Most
+analysis scripts read these logs. To add a log, use --include (for example, --include contests.csv.gz).
+
+The script reads only the folders in --folders. If some experiments are in a different folder, add that folder. For
+example, one copy of the results has E7 to E9 and S1 to S3 in results/chenkai_results.
 
 Standard library only.
 """
