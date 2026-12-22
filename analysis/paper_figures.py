@@ -192,7 +192,7 @@ def capacity(results: Path, out: Path):
     ax2.set_yticks([2, 3, 5, 10, 20, 40], ["2", "3", "5", "10", "20", "40"])
     ax2.minorticks_off()
     ax2.set_ylabel("prey max / min")
-    ax2.set_xlabel("plant energy per tick (multiple of the original world)")
+    ax2.set_xlabel(r"plant energy per tick ($\times$ original world)")
     ax2.set_xticks([1, 2, 3, 5], ["1x", "2x", "3x", "5x"])
     fig.align_ylabels((ax1, ax2))
     save(fig, out, "capacity")
@@ -231,8 +231,9 @@ def abundance(results: Path, out: Path):
         points(ax, [i + shift for i in range(len(caps))], [num(cs[n], "late_mean_fight_tendency") for n in names],
                [num(cs[n], "late_mean_fight_tendency_ci") for n in names], slot, label)
     ax.axhline(0.5, color=GREY, lw=0.7)
-    ax.text(3.25, 0.505, "start", color=INK2, fontsize=6.5, ha="right", va="bottom")
-    ax.set_ylabel("P(hold) in an even fight")
+    # Between caps 60 and 30, where no line or error bar passes above the start line.
+    ax.text(2.5, 0.505, "start", color=INK2, fontsize=6.5, ha="center", va="bottom")
+    ax.set_ylabel("P(hold)")
     ax.set_xticks(range(len(caps)), [lbl for _, lbl in caps])
     ax.set_xlabel(r"population cap (more food per organism $\rightarrow$)")
     ax.legend(loc="upper right")
